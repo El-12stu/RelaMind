@@ -1,17 +1,20 @@
 package io.el12stu.RelaMind.rag;
 
-import jakarta.annotation.Resource;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
-@SpringBootTest
 class RelaMindAppDocumentLoaderTest {
-
-    @Resource
-    private RelaMindAppDocumentLoader relaMindAppDocumentLoader;
 
     @Test
     void loadMarkdowns() {
-        relaMindAppDocumentLoader.loadMarkdowns();
+        RelaMindAppDocumentLoader loader = new RelaMindAppDocumentLoader(
+                new PathMatchingResourcePatternResolver());
+
+        var documents = loader.loadMarkdowns();
+
+        Assertions.assertFalse(documents.isEmpty());
+        Assertions.assertTrue(documents.stream()
+                .allMatch(document -> document.getMetadata().containsKey("filename")));
     }
 }

@@ -2,6 +2,7 @@ package io.el12stu.RelaMind.app;
 
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -21,6 +22,7 @@ import java.util.UUID;
  */
 @Import(DataSourceAutoConfiguration.class)
 @SpringBootTest
+@Tag("external")
 class RelaMindAppTest {
 
     @Resource

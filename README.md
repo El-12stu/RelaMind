@@ -592,6 +592,10 @@ Manus 执行流程：
 ```
 
 
+## 🧪 测试
+
+默认运行 `bash ./mvnw test` 执行不依赖真实模型、数据库或第三方 API 的测试。需要 DashScope、Cassandra、PostgreSQL 或联网搜索等外部服务的集成测试使用 `external` 标签，配置好相应环境后可运行 `bash ./mvnw -Pexternal-tests test`。
+
 
 ## 📄 许可证
 

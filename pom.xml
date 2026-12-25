@@ -28,6 +28,7 @@
     </scm>
     <properties>
         <java.version>21</java.version>
+        <excluded.test.groups>external</excluded.test.groups>
     </properties>
     <dependencyManagement>
         <dependencies>
@@ -208,6 +209,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <argLine>-javaagent:${settings.localRepository}/net/bytebuddy/byte-buddy-agent/1.15.11/byte-buddy-agent-1.15.11.jar</argLine>
+                    <excludedGroups>${excluded.test.groups}</excludedGroups>
                 </configuration>
             </plugin>
         </plugins>
@@ -243,4 +245,13 @@
             </snapshots>
         </repository>
     </repositories>
+
+    <profiles>
+        <profile>
+            <id>external-tests</id>
+            <properties>
+                <excluded.test.groups>none</excluded.test.groups>
+            </properties>
+        </profile>
+    </profiles>
 </project>
