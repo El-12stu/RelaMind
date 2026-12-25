@@ -10,9 +10,9 @@ public class RelaMindAppContextualQueryAugmenterFactory {
 
     public static ContextualQueryAugmenter createInstance() {
         PromptTemplate emptyContextPromptTemplate = new PromptTemplate("""
-                你应该输出下面的内容：
-                抱歉，我只能回答恋爱相关的问题，别的没办法帮到您哦，
-                有问题可以联系编程导航客服 https://codefather.cn
+                当前检索结果里没有足够的个人记录来回答这个问题。
+                请明确说明缺少历史证据，不要编造用户过去的经历、日期或行为模式。
+                可以邀请用户补充时间范围或主题，或者先记录相关经历。
                 """);
         return ContextualQueryAugmenter.builder()
                 .allowEmptyContext(false)

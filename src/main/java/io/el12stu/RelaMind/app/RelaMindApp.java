@@ -5,6 +5,7 @@ import io.el12stu.RelaMind.advisor.ReReadingAdvisor;
 import io.el12stu.RelaMind.advisor.SensitiveWordAdvisor;
 import io.el12stu.RelaMind.advisor.ToolCallLimitAdvisor;
 import io.el12stu.RelaMind.chatmemory.CassandraBasedChatMemory;
+import io.el12stu.RelaMind.rag.RelaMindAppRagCustomAdvisorFactory;
 import io.el12stu.RelaMind.rag.QueryRewriter;
 import io.el12stu.RelaMind.service.IntentDetectionService;
 import io.el12stu.RelaMind.service.IntentDetectionResult;
@@ -15,7 +16,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
-import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -191,8 +191,8 @@ public class RelaMindApp {
                 // 使用改写后的查询
                 .user(rewrittenMessage)
                 .advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, chatId))
-                // RAG应用(基于内存的向量数据库)
-                .advisors(new QuestionAnswerAdvisor(RelaMindappvectorstore))
+                // 无命中时要求明确说明缺少历史证据，避免生成未经检索支持的过去经历
+                .advisors(RelaMindAppRagCustomAdvisorFactory.createEvidenceAdvisor(RelaMindappvectorstore))
                 // 应用 RAG 检索增强服务（基于云知识库服务）。若开启，需要同步修改RelaMindAppRagCloudAdvisorConfig.java，并开启阿里云RAG服务
                 //.advisors(RelaMindAppRagCloudAdvisor)
                 // 应用 RAG 检索增强服务（阿里云 RDS PostgreSQL 向量数据库）。若开启，需要同步修改PgVectorVectorStoreConfig.java，并开启阿里云 RDS PostgreSQL数据库服务 以及 修改application.yml->Pgvectore
@@ -220,7 +220,7 @@ public class RelaMindApp {
                 .system(RAG_SYSTEM_PROMPT)
                 .user(rewrittenMessage)
                 .advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, chatId))
-                .advisors(new QuestionAnswerAdvisor(RelaMindappvectorstore))
+                .advisors(RelaMindAppRagCustomAdvisorFactory.createEvidenceAdvisor(RelaMindappvectorstore))
                 .stream()
                 .content()
                 .concatWith(Flux.just("[DONE]"));

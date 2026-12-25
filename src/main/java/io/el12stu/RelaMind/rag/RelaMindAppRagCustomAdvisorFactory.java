@@ -14,6 +14,21 @@ import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 public class RelaMindAppRagCustomAdvisorFactory {
 
     /**
+     * 创建带有显式“无证据”响应的个人记录检索 Advisor。
+     */
+    public static Advisor createEvidenceAdvisor(VectorStore vectorStore) {
+        DocumentRetriever documentRetriever = VectorStoreDocumentRetriever.builder()
+                .vectorStore(vectorStore)
+                .similarityThreshold(0.5)
+                .topK(5)
+                .build();
+        return RetrievalAugmentationAdvisor.builder()
+                .documentRetriever(documentRetriever)
+                .queryAugmenter(RelaMindAppContextualQueryAugmenterFactory.createInstance())
+                .build();
+    }
+
+    /**
      * 创建自定义的 RAG 检索增强顾问
      *
      * @param vectorStore 向量存储
