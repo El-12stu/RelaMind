@@ -1,8 +1,9 @@
 package io.el12stu.RelaMind.controller;
 
 import io.el12stu.RelaMind.service.DiaryService;
-import jakarta.annotation.Resource;
 import lombok.Data;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -15,8 +16,11 @@ import java.util.List;
 @RequestMapping("/diary")
 public class DiaryController {
 
-    @Resource
-    private DiaryService diaryService;
+    private final DiaryService diaryService;
+
+    public DiaryController(DiaryService diaryService) {
+        this.diaryService = diaryService;
+    }
 
     /**
      * 保存日记请求体
@@ -24,7 +28,8 @@ public class DiaryController {
     @Data
     public static class SaveDiaryRequest {
         /**
-         * 用户ID（可选）
+         * Retained only to reject legacy caller-supplied identities. Ownership must
+         * come from a server-authenticated principal once authentication is added.
          */
         private String userId;
         
@@ -61,17 +66,23 @@ public class DiaryController {
      * @return 保存结果
      */
     @PostMapping("/save")
-    public SaveDiaryResponse saveDiary(@RequestBody SaveDiaryRequest request) {
+    public ResponseEntity<SaveDiaryResponse> saveDiary(@RequestBody SaveDiaryRequest request) {
         SaveDiaryResponse response = new SaveDiaryResponse();
         
         if (request == null || request.getContent() == null || request.getContent().trim().isEmpty()) {
             response.setSuccess(false);
             response.setMessage("日记内容不能为空");
-            return response;
+            return ResponseEntity.badRequest().body(response);
+        }
+
+        if (request.getUserId() != null && !request.getUserId().isBlank()) {
+            response.setSuccess(false);
+            response.setMessage("不能通过请求指定用户身份");
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
         }
 
         boolean success = diaryService.saveDiary(
-            request.getUserId(),
+            null,
             request.getContent(),
             request.getMood(),
             request.getTags()
@@ -85,7 +96,7 @@ public class DiaryController {
             response.setMessage("日记保存失败，请稍后重试");
         }
 
-        return response;
+        return ResponseEntity.ok(response);
     }
 
     /**
@@ -95,13 +106,13 @@ public class DiaryController {
      * @return 保存结果
      */
     @PostMapping("/quick-save")
-    public SaveDiaryResponse quickSaveDiary(@RequestParam String content) {
+    public ResponseEntity<SaveDiaryResponse> quickSaveDiary(@RequestParam String content) {
         SaveDiaryResponse response = new SaveDiaryResponse();
         
         if (content == null || content.trim().isEmpty()) {
             response.setSuccess(false);
             response.setMessage("日记内容不能为空");
-            return response;
+            return ResponseEntity.badRequest().body(response);
         }
 
         boolean success = diaryService.saveDiary(content);
@@ -114,7 +125,7 @@ public class DiaryController {
             response.setMessage("日记保存失败，请稍后重试");
         }
 
-        return response;
+        return ResponseEntity.ok(response);
     }
 }
 
