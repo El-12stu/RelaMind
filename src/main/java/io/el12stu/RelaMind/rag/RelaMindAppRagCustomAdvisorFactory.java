@@ -17,14 +17,22 @@ public class RelaMindAppRagCustomAdvisorFactory {
      * 创建带有显式“无证据”响应的个人记录检索 Advisor。
      */
     public static Advisor createEvidenceAdvisor(VectorStore vectorStore) {
-        DocumentRetriever documentRetriever = VectorStoreDocumentRetriever.builder()
-                .vectorStore(vectorStore)
-                .similarityThreshold(0.5)
-                .topK(5)
-                .build();
+        DocumentRetriever documentRetriever = createDiaryDocumentRetriever(vectorStore);
         return RetrievalAugmentationAdvisor.builder()
                 .documentRetriever(documentRetriever)
                 .queryAugmenter(RelaMindAppContextualQueryAugmenterFactory.createInstance())
+                .build();
+    }
+
+    static DocumentRetriever createDiaryDocumentRetriever(VectorStore vectorStore) {
+        Filter.Expression expression = new FilterExpressionBuilder()
+                .eq("type", "diary")
+                .build();
+        return VectorStoreDocumentRetriever.builder()
+                .vectorStore(vectorStore)
+                .similarityThreshold(0.5)
+                .topK(5)
+                .filterExpression(expression)
                 .build();
     }
 
