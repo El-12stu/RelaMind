@@ -107,6 +107,8 @@ PostgreSQL 是个人数据事实源；pgvector/全文检索是可重建索引。
 
 ## 当前代码与计划的关系
 
-当前仓库仍是 Boot 3.4.4 / Spring AI 1.0.0 的原型，尚未执行上述平台迁移。已落地的第一批改进包括：默认工具集合移除终端工具；文件操作限制到应用目录并防止路径穿越/符号链接逃逸；文件接口拒绝未知类型和越界路径；日记 API 拒绝客户端传入非空 `userId`；个人历史 RAG 只检索 `type=diary` 文档，无命中时明确说明缺少证据；Agent 不再为每个请求遗留一个虚拟线程 executor；普通测试默认不依赖外部模型、数据库或第三方 API。
+当前仓库仍是 Boot 3.4.4 / Spring AI 1.0.0 的原型，尚未执行主工程平台迁移。独立的 [`spring-ai-session-spike`](../spring-ai-session-spike/README.md) 已验证 Boot 4.2.1 + Spring AI Session JDBC 2.1.1、H2 持久化和完整工具调用轮次恢复；provider 兼容性、PostgreSQL 行为及 Cassandra 历史迁移仍待验证。
+
+已落地的第一批主工程改进包括：默认工具集合移除终端工具；文件操作限制到应用目录并防止路径穿越/符号链接逃逸；文件接口拒绝未知类型和越界路径；日记 API 拒绝客户端传入非空 `userId`；个人历史 RAG 只检索 `type=diary` 文档，无命中时明确说明缺少证据；Agent 不再为每个请求遗留一个虚拟线程 executor；普通测试默认不依赖外部模型、数据库或第三方 API。
 
 这些改动还没有建立认证或真正的多用户隔离：目前无身份的日记仍会归入 `default`，RAG 检索没有 owner 过滤，静态知识与日记仍在同一向量存储中。默认测试现可离线执行；标记为 `external` 的模型、数据库和联网测试需要外部服务配置后通过 `bash ./mvnw -Pexternal-tests test` 单独运行。
