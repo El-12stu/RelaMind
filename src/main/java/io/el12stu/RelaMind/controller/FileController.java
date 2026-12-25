@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.RestController;
 import java.io.File;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 
 /**
  * 文件下载控制器
@@ -45,19 +48,27 @@ public class FileController {
                     fileDir = FileConstant.FILE_SAVE_DIR + "/download";
                     break;
                 case "file":
-                default:
                     fileDir = FileConstant.FILE_SAVE_DIR + "/file";
                     break;
+                default:
+                    return ResponseEntity.badRequest().build();
             }
-            
-            String filePath = fileDir + "/" + fileName;
-            File file = new File(filePath);
-            
-            if (!file.exists()) {
-                log.warn("文件不存在: {}", filePath);
+
+            if (fileName == null || fileName.isBlank() || fileName.contains("/") || fileName.contains("\\")
+                    || fileName.equals(".") || fileName.equals("..")) {
+                return ResponseEntity.badRequest().build();
+            }
+
+            Path root = Path.of(fileDir).toAbsolutePath().normalize();
+            Path requested = root.resolve(fileName).normalize();
+            if (!requested.startsWith(root) || Files.isSymbolicLink(requested)
+                    || !Files.exists(requested, LinkOption.NOFOLLOW_LINKS)
+                    || !requested.toRealPath().startsWith(root.toRealPath())) {
+                log.warn("文件不存在或路径不在允许目录中: {}", requested);
                 return ResponseEntity.notFound().build();
             }
-            
+
+            File file = requested.toFile();
             Resource resource = new FileSystemResource(file);
             
             // 设置响应头
