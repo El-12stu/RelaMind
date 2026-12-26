@@ -29,7 +29,7 @@ public class RelaMindAppRagCloudAdvisorConfig {
         final String KNOWLEDGE_INDEX = "该处修改你在阿里云灵积RAG中的文件名";
         DocumentRetriever dashScopeDocumentRetriever = new DashScopeDocumentRetriever(dashScopeApi,
                 DashScopeDocumentRetrieverOptions.builder()
-                        .withIndexName(KNOWLEDGE_INDEX)
+                        .indexName(KNOWLEDGE_INDEX)
                         .build());
         return RetrievalAugmentationAdvisor.builder()
                 .documentRetriever(dashScopeDocumentRetriever)

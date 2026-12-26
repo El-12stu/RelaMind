@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 public class Manus extends ToolCallAgent {
 
     public Manus(ToolCallback[] allTools, ChatModel dashscopeChatModel) {
-        super(allTools);
+        super(allTools, dashscopeChatModel);
         this.setName("Manus");
 
         // ✅ 精简的系统提示词（每次think都会发送，需要尽量简短）

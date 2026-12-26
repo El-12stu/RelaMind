@@ -4,7 +4,7 @@ import io.el12stu.RelaMind.advisor.MyLoggerAdvisor;
 import io.el12stu.RelaMind.advisor.ReReadingAdvisor;
 import io.el12stu.RelaMind.advisor.SensitiveWordAdvisor;
 import io.el12stu.RelaMind.advisor.ToolCallLimitAdvisor;
-import io.el12stu.RelaMind.chatmemory.CassandraBasedChatMemory;
+import io.el12stu.RelaMind.chatmemory.SessionChatContext;
 import io.el12stu.RelaMind.rag.RelaMindAppRagCustomAdvisorFactory;
 import io.el12stu.RelaMind.rag.QueryRewriter;
 import io.el12stu.RelaMind.service.IntentDetectionService;
@@ -14,11 +14,13 @@ import io.el12stu.RelaMind.service.SensitiveWordService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
-import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.session.SessionService;
+import org.springframework.ai.session.advisor.SessionAdvisors;
+import org.springframework.ai.session.compaction.TurnCountTrigger;
+import org.springframework.ai.session.compaction.WindowCompactionStrategy;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.vectorstore.VectorStore;
@@ -27,6 +29,7 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 
 
@@ -35,6 +38,7 @@ import java.util.List;
 public class RelaMindApp {
 
     private final ChatClient chatClient;
+    private final SessionChatContext sessionChatContext;
 
 
 
@@ -45,7 +49,7 @@ public class RelaMindApp {
         "1. **日常陪伴**：倾听用户的心声，给予情感支持和理解\n" +
         "2. **引导记录**：鼓励用户记录生活点滴，帮助用户养成记录习惯\n" +
         "3. **成长分析**：当用户询问历史或模式时，主动检索相关记录并给出洞察\n" +
-        "4. **主动关怀**：记住用户的重要信息（如目标、困扰、重要日期），适时关心\n\n" +
+        "4. **尊重边界**：只把当前会话中明确提供的信息当作上下文，不声称拥有经过确认的长期个人记忆\n\n" +
         "对话风格：\n" +
         "- 温暖、真诚、有洞察力，像一位了解用户的老朋友\n" +
         "- 不要过于正式，用自然、亲切的语气交流\n" +
@@ -53,7 +57,7 @@ public class RelaMindApp {
         "- 当用户分享经历时，可以建议记录下来，方便以后回顾\n\n" +
         "特殊能力：\n" +
         "- 你可以访问用户的历史记录（日记、笔记等），当用户询问过去的事情时，主动检索相关记录\n" +
-        "- 你可以识别用户的成长模式，帮助用户理解自己的行为规律\n" +
+        "- 你可以在用户提供的记录中寻找可能的重复情境，但要说明证据范围和不确定性\n" +
         "- 你可以基于历史数据给出个性化建议，而不是泛泛而谈\n\n" +
         "开场：初次见面时，简单介绍自己，询问用户今天想聊什么，或者是否想记录些什么。";
 
@@ -75,19 +79,24 @@ public class RelaMindApp {
      *
      * @param dashscopeChatModel
      */
-    public RelaMindApp(ChatModel dashscopeChatModel,CassandraBasedChatMemory cassandraBasedChatMemory,SensitiveWordService sensitiveWordService) {
-        // 使用基于 Cassandra 的对话记忆（替代文件存储）
-        ChatMemory chatMemory = cassandraBasedChatMemory;
+    public RelaMindApp(
+            ChatModel dashscopeChatModel,
+            SessionService sessionService,
+            SessionChatContext sessionChatContext,
+            SensitiveWordService sensitiveWordService) {
+        this.sessionChatContext = sessionChatContext;
+        List<Advisor> sessionAdvisors = SessionAdvisors.builder(sessionService)
+                .compaction(
+                        new TurnCountTrigger(40),
+                        WindowCompactionStrategy.builder().lastTurns(20).build())
+                .build();
         chatClient = ChatClient.builder(dashscopeChatModel)
                 .defaultSystem(SYSTEM_PROMPT)
+                .defaultAdvisors(sessionAdvisors)
                 .defaultAdvisors(
-                        MessageChatMemoryAdvisor.builder(chatMemory).build(),
-                        //敏感词拦截 Advisor，可按需开启
-                        new SensitiveWordAdvisor(sensitiveWordService,dashscopeChatModel)
-                        //工具调用上限工具，可按需开启，否则可能会无限调用工具
-                        ,new ToolCallLimitAdvisor()
-                        // 自定义日志 Advisor，可按需开启
-                        ,new MyLoggerAdvisor()
+                        new SensitiveWordAdvisor(sensitiveWordService, dashscopeChatModel),
+                        new ToolCallLimitAdvisor(),
+                        new MyLoggerAdvisor()
 //                     // 自定义推理增强 Advisor，可按需开启
                        //,new ReReadingAdvisor()
                 )
@@ -105,11 +114,11 @@ public class RelaMindApp {
         ChatResponse chatResponse = chatClient
                 .prompt()
                 .user(message)
-                .advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, chatId))
+                .advisors(session(chatId))
                 .call()
                 .chatResponse();
         String content = chatResponse.getResult().getOutput().getText();
-        log.info("content: {}", content);
+        log.info("Chat completed; responseLength={}", content == null ? 0 : content.length());
         return content;
     }
 
@@ -124,7 +133,7 @@ public class RelaMindApp {
         return chatClient
                 .prompt()
                 .user(message)
-                .advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, chatId))
+                .advisors(session(chatId))
                 .stream()
                 .content()
                 .concatWith(Flux.just("[DONE]"));
@@ -146,10 +155,11 @@ public class RelaMindApp {
                 .prompt()
                 .system(SYSTEM_PROMPT + "每次对话后都要生成恋爱结果，标题为{用户名}的恋爱报告，内容为建议列表")
                 .user(message)
-                .advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, chatId))
+                .advisors(session(chatId))
                 .call()
                 .entity(PsychReport.class);
-        log.info("psychReport: {}", psychReport);
+        log.info("Psych report generated; suggestionCount={}",
+                psychReport == null || psychReport.suggestions() == null ? 0 : psychReport.suggestions().size());
         return psychReport;
     }
 
@@ -190,9 +200,10 @@ public class RelaMindApp {
                 .system(RAG_SYSTEM_PROMPT)  // 使用 RAG 专用 Prompt
                 // 使用改写后的查询
                 .user(rewrittenMessage)
-                .advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, chatId))
+                .advisors(session(chatId))
                 // 无命中时要求明确说明缺少历史证据，避免生成未经检索支持的过去经历
-                .advisors(RelaMindAppRagCustomAdvisorFactory.createEvidenceAdvisor(RelaMindappvectorstore))
+                .advisors(RelaMindAppRagCustomAdvisorFactory.createEvidenceAdvisor(
+                        RelaMindappvectorstore, sessionChatContext.ownerId()))
                 // 应用 RAG 检索增强服务（基于云知识库服务）。若开启，需要同步修改RelaMindAppRagCloudAdvisorConfig.java，并开启阿里云RAG服务
                 //.advisors(RelaMindAppRagCloudAdvisor)
                 // 应用 RAG 检索增强服务（阿里云 RDS PostgreSQL 向量数据库）。若开启，需要同步修改PgVectorVectorStoreConfig.java，并开启阿里云 RDS PostgreSQL数据库服务 以及 修改application.yml->Pgvectore
@@ -206,7 +217,7 @@ public class RelaMindApp {
                 .call()
                 .chatResponse();
         String content = chatResponse.getResult().getOutput().getText();
-        log.info("RAG 回答: {}", content);
+        log.info("RAG chat completed; responseLength={}", content == null ? 0 : content.length());
         return content;
     }
 
@@ -219,8 +230,9 @@ public class RelaMindApp {
                 .prompt()
                 .system(RAG_SYSTEM_PROMPT)
                 .user(rewrittenMessage)
-                .advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, chatId))
-                .advisors(RelaMindAppRagCustomAdvisorFactory.createEvidenceAdvisor(RelaMindappvectorstore))
+                .advisors(session(chatId))
+                .advisors(RelaMindAppRagCustomAdvisorFactory.createEvidenceAdvisor(
+                        RelaMindappvectorstore, sessionChatContext.ownerId()))
                 .stream()
                 .content()
                 .concatWith(Flux.just("[DONE]"));
@@ -233,7 +245,7 @@ public class RelaMindApp {
         return chatClient
                 .prompt()
                 .user(message)
-                .advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, chatId))
+                .advisors(session(chatId))
                 .toolCallbacks(allTools)
                 .stream()
                 .content()
@@ -255,12 +267,12 @@ public class RelaMindApp {
         ChatResponse chatResponse = chatClient
                 .prompt()
                 .user(message)
-                .advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, chatId))
+                .advisors(session(chatId))
                 .toolCallbacks(allTools)
                 .call()
                 .chatResponse();
         String content = chatResponse.getResult().getOutput().getText();
-        log.info("content: {}", content);
+        log.info("Chat completed; responseLength={}", content == null ? 0 : content.length());
         return content;
     }
 
@@ -279,14 +291,18 @@ public class RelaMindApp {
         ChatResponse chatResponse = chatClient
                 .prompt()
                 .user(message)
-                .advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, chatId))
+                .advisors(session(chatId))
                 // AI 调用 MCP 服务,若开启，需要同步修改application.yml->MCP
                 //.toolCallbacks(toolCallbackProvider)
                 .call()
                 .chatResponse();
         String content = chatResponse.getResult().getOutput().getText();
-        log.info("content: {}", content);
+        log.info("Chat completed; responseLength={}", content == null ? 0 : content.length());
         return content;
+    }
+
+    private Consumer<ChatClient.AdvisorSpec> session(String clientChatId) {
+        return SessionAdvisors.session(sessionChatContext.resolveSessionId(clientChatId));
     }
 
     /**
@@ -302,8 +318,8 @@ public class RelaMindApp {
         double confidence = intentResult.getConfidence();
         boolean needConfirmation = intentResult.getNeedConfirmation();
         
-        log.info("智能路由 - 意图: {}, 置信度: {}, 需要确认: {}, 理由: {}", 
-            intent, confidence, needConfirmation, intentResult.getReason());
+        log.info("Smart route selected; intent={}, confidence={}, requiresConfirmation={}",
+                intent, confidence, needConfirmation);
 
         // 如果置信度低，在回复中询问用户确认
         String confirmationPrompt = needConfirmation 
@@ -340,8 +356,8 @@ public class RelaMindApp {
         double confidence = intentResult.getConfidence();
         boolean needConfirmation = intentResult.getNeedConfirmation();
         
-        log.info("智能路由（流式） - 意图: {}, 置信度: {}, 需要确认: {}, 理由: {}", 
-            intent, confidence, needConfirmation, intentResult.getReason());
+        log.info("Smart streaming route selected; intent={}, confidence={}, requiresConfirmation={}",
+                intent, confidence, needConfirmation);
 
         Flux<String> response = switch (intent) {
             case RAG_QUERY -> {

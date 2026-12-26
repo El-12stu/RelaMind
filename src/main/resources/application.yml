@@ -5,16 +5,16 @@ spring:
   #本地隐私yml覆盖
   profiles:
     active: local
-  #LLM上下文存储使用 Cassandra
-  cassandra:
-    keyspace-name: relamind
-    contact-points: localhost
-    port: 9042
-    local-datacenter: datacenter1
-    username: cassandra
-    password: cassandra
-    schema-action: CREATE_IF_NOT_EXISTS
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:h2:file:./relamind-session}
+    username: ${SPRING_DATASOURCE_USERNAME:sa}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
   ai:
+    session:
+      repository:
+        jdbc:
+          initialize-schema: always
+          platform: ${RELAMIND_SESSION_DB_PLATFORM:h2}
     dashscope:
       api-key: # 需要替换为你自己的 key
       chat:
@@ -76,11 +76,11 @@ search-api:
 # 修改日志级别，查看 Spring AI 更多调用细节
 logging:
   level:
-    org.springframework.ai: DEBUG
+    org.springframework.ai: INFO
 # RelaMind 聊天记忆配置
 relamind:
-  chat:
-    memory:
-      # 最大消息数量限制。如果设置为大于 0 的值，只返回最新的 N 条消息。
-      # 设置为 0 或负数表示不限制（返回所有消息）。默认值为 0。
-      max-messages: 50  # 示例：设置为 10 表示只获取最新的 10 条消息
+  session:
+    # Single-user deployment boundary only; this is not an authentication identity.
+    owner-id: ${RELAMIND_SESSION_OWNER_ID:local-owner}
+  diary:
+    zone-id: ${RELAMIND_DIARY_ZONE_ID:Asia/Shanghai}

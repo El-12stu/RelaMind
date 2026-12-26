@@ -44,6 +44,75 @@ export const connectSSE = (url, params, onMessage, onError) => {
   return eventSource
 }
 
+const connectPostSSE = (url, payload) => {
+  const abortController = new AbortController()
+  const stream = {
+    onmessage: null,
+    onerror: null,
+    closed: false,
+    close() {
+      this.closed = true
+      abortController.abort()
+    }
+  }
+
+  const dispatch = frame => {
+    let eventName = 'message'
+    const dataLines = []
+    frame.split(/\r?\n/).forEach(line => {
+      if (line.startsWith('event:')) eventName = line.slice(6).trim()
+      if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
+    })
+    if (dataLines.length === 0) return
+
+    try {
+      const payload = JSON.parse(dataLines.join('\n'))
+      if (payload.type === 'token') {
+        stream.onmessage?.({ data: payload.content })
+      } else if (payload.type === 'done') {
+        stream.onmessage?.({ data: '[DONE]' })
+      } else if (payload.type === 'error' || eventName === 'error') {
+        stream.onerror?.(new Error(payload.content || 'Stream failed'))
+      }
+    } catch (error) {
+      stream.onerror?.(error)
+    }
+  }
+
+  fetch(`${API_BASE_URL}${url}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(payload),
+    signal: abortController.signal
+  })
+    .then(async response => {
+      if (!response.ok) throw new Error(`Request failed (${response.status})`)
+      if (!response.body) throw new Error('Streaming response is unavailable')
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      while (!stream.closed) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        buffer = buffer.replace(/\r\n/g, '\n')
+        let boundary
+        while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+          dispatch(buffer.slice(0, boundary))
+          buffer = buffer.slice(boundary + 2)
+        }
+      }
+      buffer += decoder.decode()
+      if (buffer.trim() && !stream.closed) dispatch(buffer)
+    })
+    .catch(error => {
+      if (!stream.closed) stream.onerror?.(error)
+    })
+
+  return stream
+}
+
 /**
  * RelaMind 主聊天接口（智能路由）
  * 
@@ -54,10 +123,10 @@ export const connectSSE = (url, params, onMessage, onError) => {
  * 
  * @param {string} message - 用户消息
  * @param {string} chatId - 会话ID
- * @returns {EventSource} SSE 连接
+ * @returns {Object} 可取消的 SSE 连接
  */
 export const chatWithRelaMind = (message, chatId) => {
-  return connectSSE('/ai/chat', { message, chatId })
+  return connectPostSSE('/ai/chat', { message, chatId })
 }
 
 /**
@@ -112,9 +181,35 @@ export const quickSaveDiary = async (content) => {
   }
 }
 
+export const listDiaries = async () => {
+  const response = await request.get('/diary')
+  return response.data
+}
+
+export const deleteDiary = async (id) => {
+  await request.delete(`/diary/${encodeURIComponent(id)}`)
+}
+
+export const updateDiary = async (id, diaryData) => {
+  const response = await request.put(`/diary/${encodeURIComponent(id)}`, diaryData)
+  return response.data
+}
+
+export const getDiaryReview = async (days = 30, question = '') => {
+  const response = await request.post('/diary/review', {
+    days,
+    question: question.trim() || null
+  })
+  return response.data
+}
+
 export default {
   chatWithRelaMind,
   chatWithManus,
   saveDiary,
-  quickSaveDiary
-} 
+  quickSaveDiary,
+  listDiaries,
+  updateDiary,
+  deleteDiary,
+  getDiaryReview
+}

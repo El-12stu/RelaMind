@@ -1,19 +1,21 @@
 package io.el12stu.RelaMind.controller;
 
+import io.el12stu.RelaMind.model.DiaryEntry;
 import io.el12stu.RelaMind.service.DiaryService;
 import lombok.Data;
-import org.springframework.http.HttpStatus;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
- * 日记记录控制器
- * 提供日记记录的API接口
+ * REST API for the single configured diary owner.
  */
 @RestController
 @RequestMapping("/diary")
+@Slf4j
 public class DiaryController {
 
     private final DiaryService diaryService;
@@ -23,34 +25,21 @@ public class DiaryController {
     }
 
     /**
-     * 保存日记请求体
+     * Write request shared by the original save routes and the update route.
+     * userId is retained for request compatibility, but clients cannot choose
+     * the server-configured diary owner.
      */
     @Data
     public static class SaveDiaryRequest {
-        /**
-         * Retained only to reject legacy caller-supplied identities. Ownership must
-         * come from a server-authenticated principal once authentication is added.
-         */
         private String userId;
-        
-        /**
-         * 日记内容（必填）
-         */
         private String content;
-        
-        /**
-         * 心情（可选）
-         */
         private String mood;
-        
-        /**
-         * 标签列表（可选）
-         */
         private List<String> tags;
     }
 
     /**
-     * 保存日记响应
+     * Existing save response shape. documentId is now populated with the
+     * canonical relational entry UUID.
      */
     @Data
     public static class SaveDiaryResponse {
@@ -59,73 +48,99 @@ public class DiaryController {
         private String documentId;
     }
 
-    /**
-     * 保存日记记录
-     * 
-     * @param request 日记记录请求
-     * @return 保存结果
-     */
     @PostMapping("/save")
     public ResponseEntity<SaveDiaryResponse> saveDiary(@RequestBody SaveDiaryRequest request) {
-        SaveDiaryResponse response = new SaveDiaryResponse();
-        
-        if (request == null || request.getContent() == null || request.getContent().trim().isEmpty()) {
-            response.setSuccess(false);
-            response.setMessage("日记内容不能为空");
-            return ResponseEntity.badRequest().body(response);
+        if (request == null || !hasContent(request.getContent())) {
+            return invalidSaveResponse("日记内容不能为空");
+        }
+        if (hasUserId(request.getUserId())) {
+            return invalidSaveResponse("不能通过请求指定用户身份");
         }
 
-        if (request.getUserId() != null && !request.getUserId().isBlank()) {
-            response.setSuccess(false);
-            response.setMessage("不能通过请求指定用户身份");
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
+        try {
+            DiaryEntry entry = diaryService.createDiary(
+                    request.getContent(), request.getMood(), request.getTags());
+            SaveDiaryResponse response = successResponse(
+                    "日记保存成功，已保存到日记库中", entry.id().toString());
+            return ResponseEntity.ok(response);
+        } catch (RuntimeException exception) {
+            log.error("保存日记失败，异常类型: {}", exception.getClass().getSimpleName());
+            return ResponseEntity.ok(failureResponse("日记保存失败，请稍后重试"));
         }
-
-        boolean success = diaryService.saveDiary(
-            null,
-            request.getContent(),
-            request.getMood(),
-            request.getTags()
-        );
-
-        if (success) {
-            response.setSuccess(true);
-            response.setMessage("日记保存成功，已存储到知识库中");
-        } else {
-            response.setSuccess(false);
-            response.setMessage("日记保存失败，请稍后重试");
-        }
-
-        return ResponseEntity.ok(response);
     }
 
-    /**
-     * 快速保存日记（简化接口，只需要内容）
-     * 
-     * @param content 日记内容
-     * @return 保存结果
-     */
     @PostMapping("/quick-save")
     public ResponseEntity<SaveDiaryResponse> quickSaveDiary(@RequestParam String content) {
+        if (!hasContent(content)) {
+            return invalidSaveResponse("日记内容不能为空");
+        }
+        try {
+            DiaryEntry entry = diaryService.createDiary(content, null, null);
+            return ResponseEntity.ok(successResponse("日记保存成功", entry.id().toString()));
+        } catch (RuntimeException exception) {
+            log.error("快速保存日记失败，异常类型: {}", exception.getClass().getSimpleName());
+            return ResponseEntity.ok(failureResponse("日记保存失败，请稍后重试"));
+        }
+    }
+
+    @GetMapping
+    public List<DiaryEntry> listDiaries() {
+        return diaryService.listDiaries();
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<DiaryEntry> getDiary(@PathVariable UUID id) {
+        return diaryService.getDiary(id)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<?> updateDiary(
+            @PathVariable UUID id,
+            @RequestBody SaveDiaryRequest request) {
+        if (request == null || !hasContent(request.getContent())) {
+            return ResponseEntity.badRequest().body("日记内容不能为空");
+        }
+        if (hasUserId(request.getUserId())) {
+            return ResponseEntity.badRequest().body("不能通过请求指定用户身份");
+        }
+        return diaryService.updateDiary(id, request.getContent(), request.getMood(), request.getTags())
+                .<ResponseEntity<?>>map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteDiary(@PathVariable UUID id) {
+        return diaryService.deleteDiary(id)
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.notFound().build();
+    }
+
+    private boolean hasContent(String content) {
+        return content != null && !content.trim().isEmpty();
+    }
+
+    private boolean hasUserId(String userId) {
+        return userId != null && !userId.isBlank();
+    }
+
+    private ResponseEntity<SaveDiaryResponse> invalidSaveResponse(String message) {
+        return ResponseEntity.badRequest().body(failureResponse(message));
+    }
+
+    private SaveDiaryResponse successResponse(String message, String documentId) {
         SaveDiaryResponse response = new SaveDiaryResponse();
-        
-        if (content == null || content.trim().isEmpty()) {
-            response.setSuccess(false);
-            response.setMessage("日记内容不能为空");
-            return ResponseEntity.badRequest().body(response);
-        }
+        response.setSuccess(true);
+        response.setMessage(message);
+        response.setDocumentId(documentId);
+        return response;
+    }
 
-        boolean success = diaryService.saveDiary(content);
-
-        if (success) {
-            response.setSuccess(true);
-            response.setMessage("日记保存成功");
-        } else {
-            response.setSuccess(false);
-            response.setMessage("日记保存失败，请稍后重试");
-        }
-
-        return ResponseEntity.ok(response);
+    private SaveDiaryResponse failureResponse(String message) {
+        SaveDiaryResponse response = new SaveDiaryResponse();
+        response.setSuccess(false);
+        response.setMessage(message);
+        return response;
     }
 }
-

@@ -8,9 +8,9 @@
 
 </div>
 
-RelaMind 是一个基于 Spring AI 的个人日记与反思助手原型。它提供聊天、日记写入、基于向量检索的问答，以及一个可选的 ReAct 任务助手。当前版本适合本地试用和技术验证；在部署给真实用户前，必须先补齐身份认证、个人数据隔离和日记删除等能力。
+RelaMind 是一个基于 Spring AI 的个人日记与反思助手原型。它提供聊天、个人日记 CRUD、按时间范围生成的来源可核对回顾，以及一个可选的 ReAct 任务助手。当前适合单用户本地试用和技术验证；它还没有登录认证，`RELAMIND_SESSION_OWNER_ID` 只是单用户部署命名空间，不能保护公开的多用户服务。
 
-项目的重构方向、Spring AI 2.1.1 迁移策略和分阶段验收标准见[产品与架构路线](docs/product-architecture-roadmap.md)。目标是让用户能从自己的记录中获得可核对的纵向回顾，并由用户决定是否把洞察转化为行动；该路线中的目标能力不代表当前版本已经实现。
+项目的重构方向、Spring AI 2.1.1 迁移策略、已完成切片和后续验收标准见[产品与架构路线](docs/product-architecture-roadmap.md)。当前已实现手动、带来源的周期回顾；目标实验、长期记忆确认和量化评测仍是后续工作。
 [![Star History Chart](https://api.star-history.com/svg?repos=El-12stu/RelaMind&type=Date)](https://star-history.com/#El-12stu/RelaMind&type=Date)
 
 ## 📸 效果展示
@@ -53,7 +53,7 @@ RelaMind 是一个基于 Spring AI 的个人日记与反思助手原型。它提
 
 ### 成长日记
 ![成长日记](docs/screenshots/diary.png)
-*成长日记记录界面，支持心情选择、标签管理、内容记录，自动存储到向量数据库*
+*成长日记支持心情、标签、持久化记录和按来源核对的周期回顾*
 
 ### Manus 任务助手 🤖
 
@@ -104,9 +104,10 @@ RelaMind 的目标是帮助用户通过记录和回顾生活来理解自己。�
 
 - **日常陪伴**：倾听用户心声，给予情感支持和理解
 - **引导记录**：鼓励用户记录生活点滴，养成记录习惯
-- **历史问答原型**：通过 RAG 查找相关文本；召回范围和回答依据尚未做到可靠、可审计
+- **历史检索**：个人日记向量文档按配置 owner 和 diary 类型过滤；默认向量库是进程内存储，重启后可从关系型日记重建
+- **周期回顾**：确定性时间窗口与自报心情统计，加上必须关联日记来源 ID 的 AI 观察
 
-目前没有独立的用户身份/授权层，因此不能保证多用户日记隔离。Cassandra 保存的是对话消息，不等同于经用户确认、可编辑的长期个人记忆。应用也没有实现主动关怀、周期性成长报告或差分隐私。
+日记的规范数据保存在关系型数据库中，向量索引只用于检索并可重建。用户可主动生成 7、30 或 90 天回顾：心情统计来自用户自报，AI 观察需要引用本次分析中可核对的日记 ID，最多分析最近 20 篇。回顾不是诊断，也不会自动保存为长期画像。应用自定义日志不输出提示词和完整回答。应用没有独立用户认证/授权层，因此不能作为公开的多用户日记服务。Spring AI Session 保存会话事件，不等同于经用户确认、可编辑的长期个人记忆。
 
 ## 🎯 核心功能
 
@@ -115,9 +116,9 @@ RelaMind 的目标是帮助用户通过记录和回顾生活来理解自己。�
 **功能特点**：
 - **智能路由**：自动识别用户意图（普通聊天 / 历史查询 / 工具调用），选择最合适的处理方式
 - **日常陪伴**：多轮对话、情感支持、引导记录
-- **历史检索原型**：基于 RAG 检索当前向量库中的文本；请勿在共享或生产环境中存放敏感日记
+- **历史检索**：通过派生向量索引检索个人记录，并过滤日记类型和当前配置 owner；这不是认证用户级隔离
 - **工具调用**：自动调用搜索、下载、生成文件等工具
-- **对话历史**：基于 Cassandra 持久化聊天消息；不包含经过验证的用户画像或长期记忆管理
+- **对话历史**：基于 Spring AI Session API 持久化会话事件；本地使用 H2，Compose 使用 PostgreSQL；不包含经过验证的用户画像或长期记忆管理
 
 **使用场景**：
 - 日常聊天："今天心情不错"
@@ -129,8 +130,9 @@ RelaMind 的目标是帮助用户通过记录和回顾生活来理解自己。�
 **功能特点**：
 - **心情记录**：8种心情选择（开心、兴奋、平静、疲惫、难过、焦虑、生气、困惑）
 - **标签管理**：自定义标签 + 常用标签，便于分类和检索
-- **RAG 写入**：自动写入当前配置的向量库；默认示例配置使用进程内向量存储，重启后不保证保留日记
-- **元数据丰富**：自动记录日期、时间、心情、标签等信息
+- **规范数据**：正文、心情和标签保存在 H2/PostgreSQL；列表、详情、编辑、删除读写同一份规范数据
+- **派生索引**：SQL 提交后尽力更新向量索引；跨 SQL 与向量库没有事务性保证或自动对账任务
+- **纵向回顾**：选择 7、30 或 90 天，查看统计、AI 观察及对应日记摘录
 
 **使用场景**：
 - 记录日常感想和心情
@@ -205,12 +207,13 @@ RelaMind 的目标是帮助用户通过记录和回顾生活来理解自己。�
 
 ### 后端技术
 
-- **Java 21** + **Spring Boot 3.4.4**（当前版本）
-- **Spring AI 1.0.0**（当前版本；2.1.1 / Boot 4.2.x 迁移见路线图）
+- **Java 21** + **Spring Boot 4.2.1**
+- **Spring AI 2.1.1** + Spring AI Alibaba DashScope starter 2.1.0.1
 - LangChain4j 仅用于演示/实验代码，不是核心聊天运行时
-- **Cassandra**：对话记忆持久化存储
+- **Spring AI Session JDBC**：结构化会话事件、工具调用轮次与窗口压缩
+- **H2 / PostgreSQL**：本地日记和 Session 数据库 / Compose 日记和 Session 数据库
 - **PgVector**：向量数据库，用于 RAG 检索
-- **Spring AI ChatClient**：多轮对话、Advisor；当前使用 ChatMemory 旧接口，目标迁移到 Session API
+- **Spring AI ChatClient**：会话 Advisor、RAG 与标准工具调用
 - **Spring AI RAG**：知识库检索增强生成
 - **Spring AI Tool Calling**：工具调用能力
 - **Spring AI MCP**：模型上下文协议支持
@@ -255,8 +258,8 @@ RelaMind/
 │   │   ├── SensitiveWordAdvisor.java
 │   │   ├── IntentDetectionService.java
 │   │   └── ...
-│   ├── chatmemory/             # 对话记忆
-│   │   └── CassandraBasedChatMemory.java
+│   ├── chatmemory/             # 会话边界与 owner 命名空间
+│   │   └── SessionChatContext.java
 │   ├── rag/                    # RAG 相关
 │   │   ├── RelaMindAppDocumentLoader.java
 │   │   ├── QueryRewriter.java
@@ -291,15 +294,15 @@ RelaMind/
 
 ## 当前状态与下一步
 
-这个仓库把几个 AI 能力放在一个原型里，但当前不具备多用户生产环境所需的隐私边界。优先级按用户风险和核心体验排序：
+这个仓库把几个 AI 能力放在一个单用户原型里，还不具备多用户生产环境所需的认证边界。主聊天现在通过 POST JSON 和结构化 SSE 事件工作，浏览器断开时可以取消响应流。已完成的核心闭环包括关系型日记 CRUD、owner-scoped RAG 和有来源 ID 的周期回顾。后续优先级如下：
 
-1. 建立认证身份，并从服务端身份解析用户；当前已拒绝请求体中的非空 `userId`，但还没有认证或真实多用户隔离。
-2. 将个人日记与公共知识库分开存储；历史检索已按 `type=diary` 过滤，下一步需增加认证用户、日期和标签过滤，并在回答中返回可点开的来源。
-3. 增加日记列表、编辑、删除、导出和保留期限控制；删除操作必须同步清理向量索引。
+1. 建立认证身份，并从服务端身份解析用户；Session 当前用配置的单用户 `RELAMIND_SESSION_OWNER_ID` 隔离会话命名空间，这不是认证或真实多用户隔离。
+2. 为日记、Session 和向量索引实现真正的认证主体隔离，并对删除后的派生数据建立可重试对账。
+3. 增加日记导出、保留期限和显式数据删除流程；评估目前启动时创建表的方式是否要迁移到版本化数据库迁移工具。
 4. 用小型脱敏评测集验证意图路由、检索命中率和回答是否有日记证据；在此之前不宣称“准确率持续优化”。
 5. 对网页抓取、下载、文件写入和 MCP 工具增加目标地址校验、超时/大小上限及按动作区分的审批；默认工具集合不包含终端执行。
 
-Spring AI 保持为主要框架。当前工程依赖 Spring AI 1.0.0 和 Spring Boot 3.4.4；升级到新版本前应先单独验证依赖兼容、记忆 API 变更和现有 Advisor/RAG 行为，不应只因版本较新而直接升级。
+当前 Session API 已接入主聊天路径，工具调用 Agent 也改为通过 Spring AI 的 `ChatModel` 和 `ToolCallingManager` 执行。离线测试覆盖 H2 日记 CRUD、RAG owner 过滤和回顾来源校验。DashScope 真实请求、PostgreSQL 部署行为和旧 Cassandra 数据导出后的导入尚未完成验证。
 
 ## 🚀 快速开始
 
@@ -307,13 +310,13 @@ Spring AI 保持为主要框架。当前工程依赖 Spring AI 1.0.0 和 Spring 
 
 - JDK 21+
 - Maven 3.6+
-- PostgreSQL（支持 PgVector）
-- Cassandra（可选，用于对话记忆）
+- DashScope API Key（模型聊天、日记回顾和内存向量索引初始化所需）
+- PostgreSQL（Compose 部署日记和 Session；本地开发默认使用持久化 H2）
 
 ### 配置说明
 
 1. 配置 AI 大模型 API Key（在 `application.yml` 中）
-2. 配置数据库连接（PostgreSQL、Cassandra）
+2. 本地默认使用 H2；Compose 部署通过环境变量连接 PostgreSQL
 3. 配置向量数据库（PgVector）
 
 ### 运行项目
@@ -359,7 +362,7 @@ cp env.example .env
 #    - GITHUB_USER（必填）：你的 GitHub 用户名
 #    - GITHUB_REPO（必填）：仓库名（通常是 RelaMind）
 #    - POSTGRES_PASSWORD（可选，建议修改）：数据库密码
-#    - CASSANDRA_PASSWORD（可选，建议修改）：Cassandra 密码
+#    - RELAMIND_SESSION_OWNER_ID（可选）：单用户部署的会话命名空间标识，不是登录账号
 
 # 4. 修改 docker-compose.yml 中的镜像地址
 #    将 your-username 替换为你的 GitHub 用户名
@@ -413,8 +416,7 @@ docker-compose logs -f backend
 **可选配置**（有默认值）：
 - `POSTGRES_USER`：默认 `relamind`
 - `POSTGRES_PASSWORD`：默认 `relamind123`（⚠️ 生产环境建议修改）
-- `CASSANDRA_USERNAME`：默认 `cassandra`
-- `CASSANDRA_PASSWORD`：默认 `cassandra`（⚠️ 生产环境建议修改）
+- `RELAMIND_SESSION_OWNER_ID`：默认 `local-owner`；仅用于单用户会话命名空间，不能替代认证
 
 详细配置说明请查看 [CONFIGURATION.md](CONFIGURATION.md)
 
@@ -565,17 +567,17 @@ Manus 执行流程：
 
 1. **Spring AI 主线**：使用 ChatClient、Advisor、RAG 和 Tool Calling 组合应用能力
 2. **可运行原型**：包含聊天、日记写入和 ReAct 工具调用的基础路径
-3. **明确产品边界**：真实用户使用前，优先补齐认证、日记隔离、删除和评测
+3. **明确产品边界**：真实用户使用前，优先补齐认证主体隔离、派生索引对账和评测
 
 ## 🔄 功能流程
 
 ### 完整使用流程
 
 1. **记录阶段**：用户在"成长日记"中记录感想和心情
-2. **存储阶段**：日记写入当前配置的向量存储
+2. **存储阶段**：日记写入关系型规范数据，并尽力更新可重建的向量索引
 3. **对话阶段**：用户在"智能对话"中与 AI 交流
 4. **检索阶段**：当用户询问历史时，系统自动通过 RAG 检索相关记录
-5. **分析阶段**：AI 根据检索到的内容生成回答；当前尚无可验证的周期报告或成长趋势分析管线
+5. **回顾阶段**：用户主动选择时间范围，查看确定性统计、带来源日记的 AI 观察和原始摘录
 
 ### 智能路由流程
 
@@ -594,7 +596,7 @@ Manus 执行流程：
 
 ## 🧪 测试
 
-默认运行 `bash ./mvnw test` 执行不依赖真实模型、数据库或第三方 API 的测试。需要 DashScope、Cassandra、PostgreSQL 或联网搜索等外部服务的集成测试使用 `external` 标签，配置好相应环境后可运行 `bash ./mvnw -Pexternal-tests test`。
+默认运行 `bash ./mvnw test` 执行不依赖真实模型、外部数据库或第三方 API 的测试；Session repository 使用测试内 H2。需要 DashScope、PostgreSQL 或联网搜索等外部服务的集成测试使用 `external` 标签，配置好相应环境后可运行 `bash ./mvnw -Pexternal-tests test`。旧 Cassandra 会话数据的导出边界见 [`docs/cassandra-session-migration.md`](docs/cassandra-session-migration.md)。
 
 
 ## 📄 许可证

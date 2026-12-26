@@ -2,17 +2,14 @@ package io.el12stu.RelaMind.controller;
 
 import io.el12stu.RelaMind.agent.Manus;
 import io.el12stu.RelaMind.app.RelaMindApp;
-import jakarta.annotation.Resource;
 import jakarta.inject.Provider;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.publisher.Flux;
-
-import java.io.IOException;
 
 /**
  * AI 聊天控制器
@@ -28,12 +25,17 @@ import java.io.IOException;
 @RequestMapping("/ai")
 public class AiController {
 
-    @Resource
-    private RelaMindApp relaMindApp;
+    public record ChatRequest(String message, String chatId) {}
 
-    // Controller 持有的是工厂，而不是Bean本身
-    @Autowired
-    private Provider<Manus> manusProvider;
+    public record ChatStreamEvent(String type, String content) {}
+
+    private final RelaMindApp relaMindApp;
+    private final Provider<Manus> manusProvider;
+
+    public AiController(RelaMindApp relaMindApp, Provider<Manus> manusProvider) {
+        this.relaMindApp = relaMindApp;
+        this.manusProvider = manusProvider;
+    }
 
     // ==================== 产品接口 ====================
 
@@ -55,36 +57,34 @@ public class AiController {
      * @param chatId 会话ID（用于多轮对话记忆）
      * @return SSE 流式响应
      */
-    @GetMapping(value = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public Flux<String> chat(String message, String chatId) {
-        return relaMindApp.smartChatByStream(message, chatId);
-    }
+    @PostMapping(value = "/chat", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ServerSentEvent<ChatStreamEvent>> chat(@RequestBody ChatRequest request) {
+        if (request == null || request.message() == null || request.message().isBlank()) {
+            return Flux.just(event("error", "消息不能为空"));
+        }
 
-    /**
-     * 主聊天接口 - SseEmitter 版本（推荐前端使用）
-     * 
-     * 与 /chat 功能相同，但返回 SseEmitter，更适合前端 EventSource
-     */
-    @GetMapping("/chat/stream")
-    public SseEmitter chatStream(String message, String chatId) {
-        SseEmitter sseEmitter = new SseEmitter(180000L); // 3 分钟超时
-        relaMindApp.smartChatByStream(message, chatId)
-                .subscribe(chunk -> {
-                    try {
-                        sseEmitter.send(chunk);
-                    } catch (IOException e) {
-                        sseEmitter.completeWithError(e);
+        return Flux.defer(() -> relaMindApp.smartChatByStream(request.message(), request.chatId()))
+                .filter(chunk -> !"[DONE]".equals(chunk))
+                .map(chunk -> event("token", chunk))
+                .concatWithValues(event("done", ""))
+                .onErrorResume(error -> {
+                    if (error instanceof IllegalArgumentException) {
+                        return Flux.just(event("error", error.getMessage()));
                     }
-                }, sseEmitter::completeWithError, sseEmitter::complete);
-        return sseEmitter;
+                    return Flux.just(event("error", "对话暂时失败，请稍后重试。"));
+                });
     }
 
     /**
      * 主聊天接口 - 同步版本（用于测试或简单场景）
      */
-    @GetMapping("/chat/sync")
-    public String chatSync(String message, String chatId) {
-        return relaMindApp.smartChat(message, chatId);
+    @PostMapping(value = "/chat/sync", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public String chatSync(@RequestBody ChatRequest request) {
+        if (request == null || request.message() == null || request.message().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "消息不能为空");
+        }
+        return relaMindApp.smartChat(request.message(), request.chatId());
     }
 
     /**
@@ -106,6 +106,13 @@ public class AiController {
     public SseEmitter manus(String message) {
         Manus manus = manusProvider.get();
         return manus.runStream(message);
+    }
+
+    private ServerSentEvent<ChatStreamEvent> event(String type, String content) {
+        return ServerSentEvent.<ChatStreamEvent>builder()
+                .event(type)
+                .data(new ChatStreamEvent(type, content))
+                .build();
     }
 
     // ==================== 内部接口（用于调试/测试）====================

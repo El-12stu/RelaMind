@@ -191,8 +191,7 @@ public class IntentDetectionService {
             boolean needConfirmation = confidence < CONFIDENCE_THRESHOLD;
             String reason = classification.reason() != null ? classification.reason() : "LLM 识别";
 
-            log.info("LLM 意图识别结果: intent={}, confidence={}, reason={}", 
-                intent, confidence, reason);
+            log.info("LLM intent classified; intent={}, confidence={}", intent, confidence);
 
             return new IntentDetectionResult(
                 intent,
@@ -201,7 +200,8 @@ public class IntentDetectionService {
                 reason
             );
         } catch (Exception e) {
-            log.error("LLM 意图识别失败，降级为规则匹配", e);
+            log.warn("LLM intent classification failed; falling back to rules ({})",
+                    e.getClass().getSimpleName());
             // 降级为规则匹配
             return detectIntentByRule(message);
         }

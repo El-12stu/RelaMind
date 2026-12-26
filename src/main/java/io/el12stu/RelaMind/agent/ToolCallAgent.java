@@ -9,16 +9,20 @@ import lombok.EqualsAndHashCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionResult;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.resolution.StaticToolCallbackResolver;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -44,14 +48,18 @@ public class ToolCallAgent extends ReActAgent {
 
     // 禁用 Spring AI 内置的工具调用机制，自己维护选项和消息上下文
     private final ChatOptions chatOptions;
+    private final ChatModel chatModel;
 
-    public ToolCallAgent(ToolCallback[] availableTools) {
+    public ToolCallAgent(ToolCallback[] availableTools, ChatModel chatModel) {
         super();
         this.availableTools = availableTools;
-        this.toolCallingManager = ToolCallingManager.builder().build();
-        // 禁用 Spring AI 内置的工具调用机制，自己维护选项和消息上下文
+        this.chatModel = chatModel;
+        this.toolCallingManager = ToolCallingManager.builder()
+                .toolCallbackResolver(new StaticToolCallbackResolver(Arrays.asList(availableTools)))
+                .maxTotalToolCalls(20)
+                .build();
         this.chatOptions = DashScopeChatOptions.builder()
-                .withInternalToolExecutionEnabled(false)
+                .toolCallbacks(availableTools)
                 .build();
     }
 
@@ -71,13 +79,13 @@ public class ToolCallAgent extends ReActAgent {
         }
         // 2、调用 AI 大模型，获取工具调用结果
         List<Message> messageList = getMessageList();
-        Prompt prompt = new Prompt(messageList, this.chatOptions);
         try {
-            ChatResponse chatResponse = getChatClient().prompt(prompt)
-                    .system(getSystemPrompt())
-                    .toolCallbacks(availableTools)
-                    .call()
-                    .chatResponse();
+            List<Message> promptMessages = new ArrayList<>();
+            if (StrUtil.isNotBlank(getSystemPrompt())) {
+                promptMessages.add(new SystemMessage(getSystemPrompt()));
+            }
+            promptMessages.addAll(messageList);
+            ChatResponse chatResponse = chatModel.call(new Prompt(promptMessages, this.chatOptions));
             // 记录响应，用于等下 Act
             this.toolCallChatResponse = chatResponse;
             // 3、解析工具调用结果，获取要调用的工具
@@ -89,12 +97,7 @@ public class ToolCallAgent extends ReActAgent {
             String result = assistantMessage.getText();
             // 保存思考内容，供 step() 方法使用
             this.currentThought = result != null ? result : "";
-            log.info(getName() + "的思考：" + this.currentThought);
-            log.info(getName() + "选择了 " + toolCallList.size() + " 个工具来使用");
-            String toolCallInfo = toolCallList.stream()
-                    .map(toolCall -> String.format("工具名称：%s，参数：%s", toolCall.name(), toolCall.arguments()))
-                    .collect(Collectors.joining("\n"));
-            log.info(toolCallInfo);
+            log.info("{} selected {} tools", getName(), toolCallList.size());
             
             // 如果没有工具调用，返回格式化的思考结果
             if (toolCallList.isEmpty()) {
@@ -105,8 +108,9 @@ public class ToolCallAgent extends ReActAgent {
             // 需要调用工具时，无需记录助手消息，因为调用工具时会自动记录
             return true;
         } catch (Exception e) {
-            log.error(getName() + "的思考过程遇到了问题：" + e.getMessage());
-            getMessageList().add(new AssistantMessage("处理时遇到了错误：" + e.getMessage()));
+            log.warn("{} failed while preparing a tool call ({})",
+                    getName(), e.getClass().getSimpleName());
+            getMessageList().add(new AssistantMessage("处理时遇到了错误，请稍后重试。"));
             return false;
         }
     }
@@ -195,13 +199,12 @@ public class ToolCallAgent extends ReActAgent {
                         fileInfos.add(responseData);
                     }
                 } catch (Exception e) {
-                    log.warn("解析文件信息失败: {}", e.getMessage());
+                    log.warn("解析文件工具响应失败: {}", e.getClass().getSimpleName());
                 }
             }
         }
         
         // 构建简化的结果 JSON（只包含工具名称，不包含详细响应数据）
-        String toolNamesStr = String.join(", ", toolNames);
         StringBuilder resultBuilder = new StringBuilder();
         resultBuilder.append("{\"action\":\"调用工具\",\"tools\":[");
         resultBuilder.append(toolNames.stream()
@@ -219,12 +222,7 @@ public class ToolCallAgent extends ReActAgent {
         resultBuilder.append("}");
         String result = resultBuilder.toString();
         
-        // 详细结果只记录到日志，不返回给前端
-        String detailedResults = toolResponseMessage.getResponses().stream()
-                .map(response -> "工具 " + response.name() + " 返回的结果：" + response.responseData())
-                .collect(Collectors.joining("\n"));
-        log.info("调用的工具: {}", toolNamesStr);
-        log.info("详细结果（仅日志）: {}", detailedResults);
+        log.info("调用了 {} 个工具", toolNames.size());
         
         return result;
     }

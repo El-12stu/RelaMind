@@ -111,7 +111,7 @@ public class SensitiveWordAdvisor implements CallAdvisor, StreamAdvisor {
 
 		// 检查是否包含敏感词
 		if (sensitiveWordService.containsSensitiveWords(userInput)) {
-			log.warn("检测到敏感词，已拦截请求。用户输入: {}", userInput);
+			log.warn("检测到敏感词，已拦截请求");
 			// 直接返回错误响应，实现零 API 调用拦截
 			return createErrorClientResponse(chatClientRequest);
 		}
@@ -128,7 +128,7 @@ public class SensitiveWordAdvisor implements CallAdvisor, StreamAdvisor {
 
 		// 检查是否包含敏感词
 		if (sensitiveWordService.containsSensitiveWords(userInput)) {
-			log.warn("检测到敏感词，已拦截流式请求。用户输入: {}", userInput);
+			log.warn("检测到敏感词，已拦截流式请求");
 			// 直接返回错误响应，实现零 API 调用拦截
 			ChatClientResponse errorResponse = createErrorClientResponse(chatClientRequest);
 			return Flux.just(errorResponse);

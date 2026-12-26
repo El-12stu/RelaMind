@@ -8,7 +8,7 @@ import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -68,7 +68,7 @@ public class ToolCallLimitAdvisor implements CallAdvisor, StreamAdvisor {
      */
     @Nullable
     private String getConversationId(ChatClientRequest request) {
-        Object conversationId = request.context().get(ChatMemory.CONVERSATION_ID);
+        Object conversationId = request.context().get(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY);
         return conversationId != null ? conversationId.toString() : null;
     }
 

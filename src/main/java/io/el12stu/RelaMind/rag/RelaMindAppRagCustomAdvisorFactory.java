@@ -8,16 +8,26 @@ import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 
+import java.util.Objects;
+
 /**
  * 创建自定义的 RAG 检索增强顾问的工厂
  */
 public class RelaMindAppRagCustomAdvisorFactory {
+    private static final String DEFAULT_OWNER_ID = "local-owner";
 
     /**
      * 创建带有显式“无证据”响应的个人记录检索 Advisor。
      */
     public static Advisor createEvidenceAdvisor(VectorStore vectorStore) {
-        DocumentRetriever documentRetriever = createDiaryDocumentRetriever(vectorStore);
+        return createEvidenceAdvisor(vectorStore, DEFAULT_OWNER_ID);
+    }
+
+    /**
+     * 创建限制在指定所有者个人记录范围内的证据 Advisor。
+     */
+    public static Advisor createEvidenceAdvisor(VectorStore vectorStore, String ownerId) {
+        DocumentRetriever documentRetriever = createDiaryDocumentRetriever(vectorStore, ownerId);
         return RetrievalAugmentationAdvisor.builder()
                 .documentRetriever(documentRetriever)
                 .queryAugmenter(RelaMindAppContextualQueryAugmenterFactory.createInstance())
@@ -25,8 +35,20 @@ public class RelaMindAppRagCustomAdvisorFactory {
     }
 
     static DocumentRetriever createDiaryDocumentRetriever(VectorStore vectorStore) {
-        Filter.Expression expression = new FilterExpressionBuilder()
-                .eq("type", "diary")
+        return createDiaryDocumentRetriever(vectorStore, DEFAULT_OWNER_ID);
+    }
+
+    static DocumentRetriever createDiaryDocumentRetriever(VectorStore vectorStore, String ownerId) {
+        Objects.requireNonNull(vectorStore, "vectorStore must not be null");
+        if (ownerId == null || ownerId.isBlank()) {
+            throw new IllegalArgumentException("ownerId must not be blank");
+        }
+
+        FilterExpressionBuilder filterBuilder = new FilterExpressionBuilder();
+        Filter.Expression expression = filterBuilder
+                .and(
+                        filterBuilder.eq("type", "diary"),
+                        filterBuilder.eq("ownerId", ownerId))
                 .build();
         return VectorStoreDocumentRetriever.builder()
                 .vectorStore(vectorStore)

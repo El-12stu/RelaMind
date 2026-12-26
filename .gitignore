@@ -2,6 +2,7 @@
 application-local.yml
 application-prod.yml
 tmp
+relamind-session*.db
 
 # Docker
 .env

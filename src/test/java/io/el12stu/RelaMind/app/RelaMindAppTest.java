@@ -4,10 +4,8 @@ import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
-import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.ai.tool.ToolCallbackProvider;
 
@@ -20,7 +18,6 @@ import java.util.UUID;
  * 如果需要在测试中覆盖某些配置，可以在测试类上添加：
  * @TestPropertySource(properties = {"spring.ai.dashscope.api-key=your-test-key"})
  */
-@Import(DataSourceAutoConfiguration.class)
 @SpringBootTest
 @Tag("external")
 class RelaMindAppTest {

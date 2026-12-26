@@ -18,7 +18,7 @@ RelaMind 应成为一个由用户掌控、能随着时间积累价值的个人�
 
 `ChatMemory` 及其 repository、advisor 和部分存储实现从 Spring AI 2.1.0 起标为 deprecated，计划在 3.0 移除。它不是“对话记忆不再需要”，而是旧抽象只把会话表示为某个 conversation id 对应的一串消息，难以完整表达工具调用轮次、工具结果、Agent 状态和对话压缩边界。新 Session API 以有类型的事件保存完整会话日志，并为每轮 prompt 组装有界上下文；压缩窗口时可以保留完整事件历史，避免只截消息导致工具调用/返回不成对。官方映射方向是 `MessageChatMemoryAdvisor` 到 `SessionAdvisors`，`ChatMemoryRepository` 到 `SessionRepository`，旧消息窗口到事件过滤/压缩策略。旧的 Cassandra ChatMemory 实现不能直接视为新的生产 Session 后端，也不能假设旧表会自动迁移；必须验证并显式迁移消息和工具事件。
 
-当前工程是 Spring Boot 3.4.4 + Spring AI 1.0.0，依赖 Spring AI Alibaba 1.0.0.2；不能仅把版本号替换为 2.1.1。Spring AI 2.1.x 对齐 Boot 4.2.x，涉及 Spring Framework/Jakarta 生态升级和第三方 starter 兼容性。第一阶段必须证明模型 provider、Session JDBC 持久化、工具调用及 SSE 在目标版本能一起运行。若 Alibaba starter 尚无兼容组合，应先做隔离的 provider spike，评估官方 OpenAI-compatible 接口或小型适配层；不要在未验证前把整个主分支升级到不可启动状态。
+迁移前工程是 Spring Boot 3.4.4 + Spring AI 1.0.0，依赖 Spring AI Alibaba 1.0.0.2；不能只替换版本号。现在主工程已切换到 Boot 4.2.1 + Spring AI 2.1.1，并按兼容性 spike 使用 Alibaba DashScope starter 2.1.0.1。主工程已编译并通过默认离线测试，但真实模型请求、PostgreSQL 和完整部署验证仍待完成。
 
 ## 目标架构
 
@@ -43,11 +43,13 @@ PostgreSQL 是个人数据事实源；pgvector/全文检索是可重建索引。
 
 ## 分阶段实施计划
 
-### 阶段 0：Spring AI 2.1.1 兼容性纵切片
+### 阶段 0：Spring AI 2.1.1 主工程迁移
 
-先在独立分支/隔离模块验证 Boot 4.2.x + Spring AI 2.1.1，不同时重写所有业务。验证 Alibaba DashScope provider 的依赖组合和结构化输出、一个 POST 聊天请求、一条可取消的 SSE 流、工具调用的完整事件记录、JDBC Session 重启恢复。记录 Boot/Java/数据库/驱动/provider 版本矩阵、API 差异和回退方法。
+主工程已升级到 Boot 4.2.1 + Spring AI 2.1.1，并使用 Spring AI Alibaba DashScope starter 2.1.0.1。主聊天已使用 Session Advisor 和 JDBC Session；本地使用 H2，Compose 使用 PostgreSQL 配置。聊天接口已切到 POST JSON + `token/done/error` SSE，浏览器端通过 AbortController 取消订阅。Manus 的工具请求和执行已改用 `ChatModel`、`ToolCallingManager` 与静态 callback resolver。H2 测试覆盖 Session repository 的重启恢复（独立 spike）和 owner 命名空间（主工程）。
 
-**验收：**干净环境可构建启动；至少一个真实 provider smoke test 可 opt-in 运行，常规 CI 使用 fake provider；工具请求和响应在 Session 日志里成对持久化；断线能取消生成；明确 legacy Cassandra 数据导出、映射和回滚方案。若 Alibaba 组合不兼容，先交付并记录 provider 适配 POC，不把它伪装成已完成迁移。
+**已完成：**主工程和 Session spike 离线测试通过；Session JDBC 目标版本已进入主依赖；旧 Cassandra 数据的只读导出与不可恢复字段已记录在迁移说明。
+
+**仍待验证：**真实 DashScope 调用、主工程 ChatClient/SessionAdvisor 在真实工具轮次中的端到端事件记录、PostgreSQL schema 与并发行为、浏览器断开后 provider 请求是否完全停止。当前不声称部署级验收已完成。
 
 ### 阶段 1：可信的个人数据底座
 
@@ -55,21 +57,25 @@ PostgreSQL 是个人数据事实源；pgvector/全文检索是可重建索引。
 
 认证不是产品价值本身，而是后续可信个性化的前置条件。暂不迁移 Cassandra 作为日记数据库；先以 PostgreSQL 为规范数据源。是否保留 Cassandra 只由压测和明确工作负载决定。
 
+**2026-12-26 已实现的首个纵向切片：**日记已使用 H2/PostgreSQL 关系表作为规范数据，提供创建、列表、详情、编辑和删除；owner 来自单用户配置，不信任请求体中的 `userId`。向量文档在 SQL 事务提交后尽力更新，删除时尽力清理，失败会记录告警，但暂时没有 outbox、自动重试或对账任务。RAG 同时过滤 `type=diary` 和配置 owner。由于没有认证，以上只能约束单用户部署配置，不能用于多个真实用户共用的服务。日记表当前由 JDBC 启动 DDL 创建，还没有版本化 schema migration。
+
 **验收：**跨用户读取、写入、删除、检索和伪造 owner 的负向测试全部拒绝；删除记录后 API、检索和洞察均不能再返回其内容；导出可读且可重复生成；索引损坏时能由规范表重建。
 
 ### 阶段 2：会话事件与长期记忆分层
 
-将对话历史迁移到 Spring AI Session API。完整会话事件（用户消息、assistant 消息、工具调用/返回）和“被用户认可的长期信息”分开：长期信息是明确的 profile/goal/confirmed insight 投影，带来源、确认状态、更新时间、过期/复审策略，用户可看、改、删。聊天里模型猜出的偏好不能自动升级为事实。
+主聊天已迁移到 Spring AI Session API，完整会话事件与“被用户认可的长期信息”仍需继续分层。长期信息应作为明确的 profile/goal/confirmed insight 投影，带来源、确认状态、更新时间、过期/复审策略，用户可看、改、删。聊天里模型猜出的偏好不能自动升级为事实。
 
-实现按 token/事件预算组成 prompt 的窗口策略和 turn-aware compaction。保存完整事件日志，提供 legacy Cassandra 导出脚本和 dry-run 对账，迁移过程中记录无法映射的消息类型，不静默丢掉工具内容。
+主聊天已配置按轮数触发的窗口压缩，旧 Cassandra 数据目前只能导出存档，没有自动导入。需要继续验证 Session 窗口边界、主工程工具事件回放，并明确遗留纯文本消息的人工迁移规则。
 
-**验收：**重启后会话和工具轮次可恢复；超出窗口时一次完整工具轮次不会被切成不合法的半轮；用户删除/遗忘长期信息后后续 prompt 不再注入；迁移前后抽样事件数和关键字段可对账。
+**部分完成：**独立 Session spike 已验证重启后的完整工具轮次恢复；主工程的窗口/工具集成和旧数据人工导入仍未完成验收。后续验收包括超出窗口时工具轮次保持完整、用户删除长期信息后不再注入，以及迁移前后可对账。
 
 ### 阶段 3：来源可核对的纵向回顾（核心差异化）
 
 做三类真实任务：按日期找回记录；按主题找一段时间的证据；比较一段时间内的变化。检索先用结构化过滤（owner、日期、标签、心情）缩小范围，再做全文/向量召回；记录检索分数、来源 ID、日期和索引版本。只有基准表明排序不足时才添加 reranker。回答的结构包含结论、支持记录、反例/不同阶段、推断边界和“没有足够记录”的状态；每个事实都可点回原日记。
 
 建立确定性统计服务，计算记录频次、心情自报分布、主题出现时间线和用户自选目标进度。模型负责解释和提问，不负责凭空算数字。支持用户编辑“洞察卡”，选择保存为个人信息，或标记错误并删除。
+
+**2026-12-26 已实现的首个产品纵向切片：**日记页可手动选择 7、30 或 90 天，并可附加一个聚焦问题；窗口/心情计数由规范日记数据确定性计算，AI 只分析最多最近 20 篇。返回的观察必须包含本窗口内有效的日记 UUID，页面提供来源摘录供用户核对；空窗口不调用模型，模型失败时仍返回计数和证据。它目前没有主题时间线、反例建模、离线金标评测或洞察编辑/确认闭环，因此不能宣称长期趋势判断已验证。
 
 **验收：**金标查询上的 Recall@k/MRR 达到预先设定门槛；来源覆盖率 100%（所有关于过往记录的可核对主张均有来源）；无命中时稳定 abstain；日期边界、同主题反例和跨用户隔离通过测试；不能从日记推断诊断或宣称因果。
 
@@ -83,7 +89,7 @@ PostgreSQL 是个人数据事实源；pgvector/全文检索是可重建索引。
 
 建立小型脱敏金标集，包含日期问答、主题回忆、跨时间变化、无命中、矛盾记录、提示注入、跨用户隔离和工具副作用。每次改 prompt、embedding、切块、过滤或 provider 都跑评测。跟踪 Recall@k、MRR、来源覆盖率、无证据误答率、人工有用性评分、首 token/总耗时、token 成本和失败率。用 fake provider 做稳定 CI，Testcontainers 覆盖数据库边界；线上 tracing 记录模型/检索/工具耗时和 token 元数据，默认不记录日记正文和完整提示。
 
-限制并发、请求大小、对话 token、工具调用次数、网络访问目标和超时；所有可写或外发工具有明确权限/授权。统一 SSE 协议，浏览器断连能取消 LLM 和工具工作。工具执行使用 Spring AI 标准 tool-calling/advisor 机制和明确的审批边界；如现有 Manus 自定义循环不能证明比标准流程更好，则缩为受限任务流程或移除默认入口。终端工具继续不对模型注册。网页抓取/下载加 SSRF、重定向、文件名、响应大小和超时保护。
+限制并发、请求大小、对话 token、工具调用次数、网络访问目标和超时；所有可写或外发工具有明确权限/授权。统一 SSE 协议，浏览器断连能取消 LLM 和工具工作。当前自定义日志只记状态/长度等元数据，不输出提示词和完整模型回答。工具执行使用 Spring AI 标准 tool-calling/advisor 机制和明确的审批边界；如现有 Manus 自定义循环不能证明比标准流程更好，则缩为受限任务流程或移除默认入口。终端工具继续不对模型注册。网页抓取/下载加 SSRF、重定向、文件名、响应大小和超时保护。
 
 **验收：**评测集和阈值纳入 CI；隐私字段不出现在普通日志；流式取消能停止后端任务；恶意 URL、越权工具及提示注入场景可复现并被拦截；数据库从空卷启动且默认凭据不可用于公开部署。
 
@@ -101,14 +107,14 @@ PostgreSQL 是个人数据事实源；pgvector/全文检索是可重建索引。
 | 高并发虚拟线程/SSE | 没有负载测试；存在流接口不一致和取消路径风险 | 统一 SSE、可取消、压测并报告具体并发与延迟 |
 | Cassandra TTL 长期记忆 | 当前是消息持久化，不等于经验证的长期记忆；TTL 未证实 | Session 事件和用户批准的记忆分层；明确保留策略并测过期 |
 | 差分隐私/Laplace | 当前未发现实际实现；不能替代身份隔离 | 不把它当作隐私承诺；只有跨用户聚合有明确用途时再设计并评测隐私预算 |
-| Spark 批处理与周期报告 | 当前未发现实现；早期不需要 Spark | PostgreSQL SQL 聚合 + opt-in 报告，规模证明需要后再评估批处理 |
+| Spark 批处理与周期报告 | 未发现 Spark、滚动统计或异常检测管线；早期不需要 Spark | 已实现用户主动触发的 7/30/90 天窗口统计与来源型 AI 观察；复杂指标按产品价值逐项加入，规模证明需要后再评估批处理 |
 | PgVector 云端检索 | PgVector 依赖在，但配置/数据路径不是完整生产链 | PostgreSQL 规范数据 + 可重建向量/全文索引，先做隔离和召回评测 |
 | MCP、多 Agent、自主 Manus | 依赖/工具代码不代表默认链路完整可用 | 以用户任务价值和权限边界为准；先标准 Session/tool calling，必要时再引入 MCP |
 
 ## 当前代码与计划的关系
 
-当前仓库仍是 Boot 3.4.4 / Spring AI 1.0.0 的原型，尚未执行主工程平台迁移。独立的 [`spring-ai-session-spike`](../spring-ai-session-spike/README.md) 已验证 Boot 4.2.1 + Spring AI Session JDBC 2.1.1、`SessionAdvisors` 组装、H2 持久化和完整工具调用轮次恢复；DashScope starter 2.1.0.1 在 Spring AI BOM 2.1.1 覆盖下能创建 ChatModel bean。真实 DashScope 请求/embedding、PostgreSQL 行为及 Cassandra 历史迁移仍待验证。
+当前主工程已是 Boot 4.2.1 / Spring AI 2.1.1，Session JDBC 和 Session Advisors 已接入聊天主链，HTTP 主聊天采用 POST JSON 与结构化 SSE。独立的 [`spring-ai-session-spike`](../spring-ai-session-spike/README.md) 验证过 H2 持久化、Session Advisor 组装、完整工具调用轮次恢复，以及 DashScope starter 2.1.0.1 在 BOM 2.1.1 下创建 ChatModel bean。主工程 H2 日记 CRUD、Session repository 配置和离线 RAG owner-filter 条件已有自动化测试；真实 DashScope 请求、PostgreSQL 端到端行为、浏览器取消时 provider 是否终止和 Cassandra 导入仍待验证。
 
-已落地的第一批主工程改进包括：默认工具集合移除终端工具；文件操作限制到应用目录并防止路径穿越/符号链接逃逸；文件接口拒绝未知类型和越界路径；日记 API 拒绝客户端传入非空 `userId`；个人历史 RAG 只检索 `type=diary` 文档，无命中时明确说明缺少证据；Agent 不再为每个请求遗留一个虚拟线程 executor；普通测试默认不依赖外部模型、数据库或第三方 API。
+已落地的主工程改进包括：Spring AI Session API/JDBC 会话事件；Boot 4.2.1 / Spring AI 2.1.1 主依赖；POST JSON + 类型化 SSE；ToolCallingManager 工具执行；关系型日记 CRUD；owner-scoped 个人 RAG；来源 UUID 校验的周期回顾；默认工具集合移除终端工具；文件操作限制到应用目录并防止路径穿越/符号链接逃逸；普通测试默认不依赖外部模型、数据库或第三方 API。
 
-这些改动还没有建立认证或真正的多用户隔离：目前无身份的日记仍会归入 `default`，RAG 检索没有 owner 过滤，静态知识与日记仍在同一向量存储中。默认测试现可离线执行；标记为 `external` 的模型、数据库和联网测试需要外部服务配置后通过 `bash ./mvnw -Pexternal-tests test` 单独运行。
+这些改动仍没有建立认证或真正的多用户隔离：日记和 Session 的 owner 都依赖静态配置，不能替代认证；默认向量 store 进程内存储，SQL 与向量索引也没有事务协调和自动对账。默认测试现可离线执行；标记为 `external` 的模型、数据库和联网测试需要外部服务配置后通过 `bash ./mvnw -Pexternal-tests test` 单独运行。

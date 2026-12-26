@@ -1,118 +1,193 @@
 package io.el12stu.RelaMind.service;
 
+import io.el12stu.RelaMind.model.DiaryEntry;
+import io.el12stu.RelaMind.repository.DiaryRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.StringUtils;
 
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
- * 日记记录服务
- * 用于将用户的感想和心情存储到向量数据库（RAG）
+ * Owns diary CRUD and the optional, derived vector index.
+ * The relational entry is canonical; vector indexing is best effort and is
+ * intentionally performed after the database transaction commits.
  */
 @Service
 @Slf4j
 public class DiaryService {
 
+    private final DiaryRepository diaryRepository;
+    private final String ownerId;
+
     @Autowired(required = false)
-    private VectorStore RelaMindappvectorstore;
+    private VectorStore vectorStore;
 
-    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-
-    /**
-     * 保存日记记录到向量数据库
-     * 
-     * @param userId 用户ID（可选，用于多用户场景）
-     * @param content 日记内容
-     * @param mood 心情（可选）
-     * @param tags 标签（可选）
-     * @return 是否保存成功
-     */
-    public boolean saveDiary(String userId, String content, String mood, List<String> tags) {
-        if (RelaMindappvectorstore == null) {
-            log.error("向量数据库未初始化，无法保存日记");
-            return false;
+    public DiaryService(
+            DiaryRepository diaryRepository,
+            @Value("${relamind.session.owner-id:local-owner}") String ownerId) {
+        if (!StringUtils.hasText(ownerId)) {
+            throw new IllegalArgumentException("relamind.session.owner-id must not be blank");
         }
+        this.diaryRepository = diaryRepository;
+        this.ownerId = ownerId;
+    }
 
-        if (content == null || content.trim().isEmpty()) {
-            log.warn("日记内容为空，无法保存");
-            return false;
+    @Transactional
+    public DiaryEntry createDiary(String content, String mood, List<String> tags) {
+        String normalizedContent = normalizeRequiredContent(content);
+        DiaryEntry entry = diaryRepository.create(
+                ownerId,
+                normalizedContent,
+                normalizeOptionalText(mood),
+                normalizeTags(tags));
+        scheduleIndexUpsert(entry);
+        return entry;
+    }
+
+    @Transactional(readOnly = true)
+    public List<DiaryEntry> listDiaries() {
+        return diaryRepository.findAll(ownerId);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<DiaryEntry> getDiary(UUID id) {
+        return diaryRepository.findById(ownerId, id);
+    }
+
+    @Transactional
+    public Optional<DiaryEntry> updateDiary(UUID id, String content, String mood, List<String> tags) {
+        Optional<DiaryEntry> updated = diaryRepository.update(
+                ownerId,
+                id,
+                normalizeRequiredContent(content),
+                normalizeOptionalText(mood),
+                normalizeTags(tags));
+        updated.ifPresent(this::scheduleIndexUpsert);
+        return updated;
+    }
+
+    @Transactional
+    public boolean deleteDiary(UUID id) {
+        boolean deleted = diaryRepository.delete(ownerId, id);
+        if (deleted) {
+            scheduleIndexDelete(id);
         }
-
-        try {
-            // 构建文档元数据
-            Map<String, Object> metadata = new HashMap<>();
-            metadata.put("type", "diary");
-            metadata.put("userId", userId != null ? userId : "default");
-            metadata.put("timestamp", LocalDateTime.now().format(DATE_FORMATTER));
-            metadata.put("date", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd")));
-            metadata.put("time", LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")));
-            
-            if (mood != null && !mood.trim().isEmpty()) {
-                metadata.put("mood", mood);
-            }
-            
-            if (tags != null && !tags.isEmpty()) {
-                metadata.put("tags", String.join(",", tags));
-            }
-            
-            // 生成唯一ID
-            String documentId = UUID.randomUUID().toString();
-            metadata.put("documentId", documentId);
-
-            // 构建完整的文档内容（包含元数据信息，便于检索）
-            StringBuilder fullContent = new StringBuilder();
-            Object dateObj = metadata.get("date");
-            Object timeObj = metadata.get("time");
-            String dateStr = dateObj != null ? String.valueOf(dateObj) : "";
-            String timeStr = timeObj != null ? String.valueOf(timeObj) : "";
-            fullContent.append("日期：").append(dateStr).append("\n");
-            fullContent.append("时间：").append(timeStr).append("\n");
-            if (mood != null && !mood.trim().isEmpty()) {
-                fullContent.append("心情：").append(mood).append("\n");
-            }
-            if (tags != null && !tags.isEmpty()) {
-                fullContent.append("标签：").append(String.join(",", tags)).append("\n");
-            }
-            fullContent.append("内容：").append(content);
-
-            // 创建文档
-            Document document = new Document(documentId, fullContent.toString(), metadata);
-
-            // 存储到向量数据库
-            @SuppressWarnings("null")
-            List<Document> documents = List.of(document);
-            RelaMindappvectorstore.add(documents);
-
-            log.info("日记保存成功 - userId: {}, documentId: {}, date: {}", 
-                userId, documentId, metadata.get("date"));
-            
-            return true;
-        } catch (Exception e) {
-            log.error("保存日记失败", e);
-            return false;
-        }
+        return deleted;
     }
 
     /**
-     * 保存日记记录（简化版本，只需要内容）
+     * Backward-compatible service method for callers that only need a success
+     * flag. The controller's save endpoints use {@link #createDiary} so they
+     * can return the created entry ID.
      */
+    public boolean saveDiary(String ignoredCallerUserId, String content, String mood, List<String> tags) {
+        createDiary(content, mood, tags);
+        return true;
+    }
+
     public boolean saveDiary(String content) {
         return saveDiary(null, content, null, null);
     }
 
-    /**
-     * 保存日记记录（带用户ID和内容）
-     */
-    public boolean saveDiary(String userId, String content) {
-        return saveDiary(userId, content, null, null);
+    public boolean saveDiary(String ignoredCallerUserId, String content) {
+        return saveDiary(ignoredCallerUserId, content, null, null);
+    }
+
+    private String normalizeRequiredContent(String content) {
+        if (!StringUtils.hasText(content)) {
+            throw new IllegalArgumentException("日记内容不能为空");
+        }
+        return content.trim();
+    }
+
+    private String normalizeOptionalText(String text) {
+        return StringUtils.hasText(text) ? text.trim() : null;
+    }
+
+    private List<String> normalizeTags(List<String> tags) {
+        if (tags == null || tags.isEmpty()) {
+            return List.of();
+        }
+        LinkedHashSet<String> normalized = new LinkedHashSet<>();
+        for (String tag : tags) {
+            if (StringUtils.hasText(tag)) {
+                normalized.add(tag.trim());
+            }
+        }
+        return List.copyOf(new ArrayList<>(normalized));
+    }
+
+    private void scheduleIndexUpsert(DiaryEntry entry) {
+        afterCommit(() -> indexUpsert(entry));
+    }
+
+    private void scheduleIndexDelete(UUID id) {
+        afterCommit(() -> indexDelete(id));
+    }
+
+    private void afterCommit(Runnable operation) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            operation.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                operation.run();
+            }
+        });
+    }
+
+    private void indexUpsert(DiaryEntry entry) {
+        if (vectorStore == null) {
+            return;
+        }
+        try {
+            vectorStore.delete(List.of(entry.id().toString()));
+            StringBuilder text = new StringBuilder();
+            text.append("Date: ").append(entry.createdAt()).append('\n');
+            if (entry.mood() != null) {
+                text.append("Mood: ").append(entry.mood()).append('\n');
+            }
+            if (!entry.tags().isEmpty()) {
+                text.append("Tags: ").append(String.join(", ", entry.tags())).append('\n');
+            }
+            text.append("Content: ").append(entry.content());
+            Map<String, Object> metadata = Map.of(
+                    "type", "diary",
+                    "ownerId", ownerId,
+                    "documentId", entry.id().toString(),
+                    "createdAt", entry.createdAt().toString(),
+                    "updatedAt", entry.updatedAt().toString());
+            vectorStore.add(List.of(new Document(entry.id().toString(), text.toString(), metadata)));
+        } catch (Exception exception) {
+            log.warn("Diary {} committed to SQL but vector index refresh failed ({}); SQL remains canonical",
+                    entry.id(), exception.getClass().getSimpleName());
+        }
+    }
+
+    private void indexDelete(UUID id) {
+        if (vectorStore == null) {
+            return;
+        }
+        try {
+            vectorStore.delete(List.of(id.toString()));
+        } catch (Exception exception) {
+            log.warn("Diary {} committed to SQL but vector index delete failed ({}); stale derived data may remain",
+                    id, exception.getClass().getSimpleName());
+        }
     }
 }
-
