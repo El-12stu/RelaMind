@@ -41,19 +41,21 @@ DeepSeek profile 当前关闭了 embedding 和向量 RAG，所以日记保存/�
 | 资源 | 需要量/用途 | 当前机器状态 |
 | --- | --- | --- |
 | Ollama macOS 应用 | 本地推理服务与 `localhost:11434` API | 已安装 0.40.26；服务运行中，API 返回正常 |
-| `d1-omni:600m` | Ollama 模型，下载约 0.85 GB；用于三分类，不承担主对话 | 尚未下载；拉取被本机 fake-IP DNS 拦截，见下方排障 |
+| `d1-omni:600m` | Ollama 模型，下载约 0.85 GB；用于三分类，不承担主对话 | 已下载并通过 SHA-256 校验；默认服务已识别 |
 | 可用内存 | 模型推理与 IDE/浏览器共用；模型实际占用随上下文和后端变化 | 机器总内存 24 GiB；未将其误写成模型空闲内存 |
 | Ollama 模型目录 | 默认 `~/.ollama/models`，存放下载权重 | 需为模型另留至少约 0.85 GB，并额外计入运行缓存 |
 
 该模型页面列出的文件大小约 0.85 GB。它是 Spring AI Ollama DecisionModel 默认选择，并不代表已证明它最适合中文用户表达；需用脱敏中文样本评测误路由后再决定是否保留。
 
-Ollama 拉取模型需要访问 `registry.ollama.ai`，并跟随模型 blob 的 HTTPS 重定向访问 `*.r2.cloudflarestorage.com`。2026-12-28 在本机验证时，注册表可访问，但系统 DNS 把该 Cloudflare 存储域名解析为保留的 fake-IP `198.18.0.76`；Ollama 0.40.26 的安全校验因此拒绝该重定向。通过公网 DNS-over-HTTPS 查询到的地址是 `172.64.66.1` / `172.64.190.1`，直接 HTTPS 连通测试成功。服务 API 当前返回空模型列表。
+Ollama 拉取模型需要访问 `registry.ollama.ai`，并跟随模型 blob 的 HTTPS 重定向访问 `*.r2.cloudflarestorage.com`。2026-12-28 在本机验证时，系统 DNS 把这些域名解析为保留的 fake-IP（例如 `198.18.0.76`），Ollama 的安全校验因此拒绝直接下载。改为让临时 Ollama 进程显式使用本机 HTTPS 代理 `127.0.0.1:12450` 后，模型清单和两个大文件均成功下载并通过 SHA-256 校验；默认服务随后已识别 `d1-omni:600m`，模型目录实际占用约 810 MB。
 
-**解除阻塞：**在本机 VPN/代理的 DNS 设置中，为 `*.r2.cloudflarestorage.com` 加入 fake-IP 例外/真实 DNS 解析规则；然后确认系统查询不再返回 `198.18.0.76`，重新执行 `ollama pull d1-omni:600m`。保留 Ollama 的重定向安全检查，不使用 `--insecure` 绕过。模型下载完成后，用 `ollama list` 和 `/api/tags` 复核，并把本节状态改为已下载。
+**当前结果：**`ollama list` 和 `/api/tags` 均显示 `d1-omni:600m`（849 MB，能力包含 `decision`）。不使用 `--insecure`，也没有修改系统 DNS。
 
 ```bash
 brew install --cask ollama
 open -a Ollama
+HTTPS_PROXY=http://127.0.0.1:12450 \
+HTTP_PROXY=http://127.0.0.1:12450 \
 ollama pull d1-omni:600m
 ollama list
 ```
@@ -61,10 +63,18 @@ ollama list
 确认 `ollama list` 出现 `d1-omni:600m` 后，重启后端并启用分类器：
 
 ```bash
-SPRING_AI_MODEL_DECISION=ollama sh ./mvnw spring-boot:run -Dspring-boot.run.profiles=deepseek
+JAVA_TOOL_OPTIONS='-Dhttp.nonProxyHosts=localhost|127.*|[::1] -Dhttps.nonProxyHosts=localhost|127.*|[::1] -DsocksNonProxyHosts=localhost|127.*|[::1]' \
+SPRING_AI_MODEL_DECISION=ollama \
+sh ./mvnw spring-boot:run -Dspring-boot.run.profiles=deepseek
 ```
 
+`JAVA_TOOL_OPTIONS` 是为了让 Java 访问本机 Ollama 时绕过 macOS 系统代理；否则 JVM 可能把 `localhost:11434` 错误发送到 `127.0.0.1:12450`。2026-12-28 已用真实 `POST /api/ai/chat/sync` 验证：本地 `DecisionModel` 返回 `NORMAL_CHAT`，置信度约 `0.988`，随后正常完成对话。
+
 可用 `RELAMIND_INTENT_MODEL` 更换 DecisionModel，`RELAMIND_INTENT_RAG_CONFIDENCE` 和 `RELAMIND_INTENT_TOOL_CONFIDENCE` 调整检索/工具门槛。默认值 `0.72` 与 `0.88` 只是待校准的初值。Ollama 未启动、模型缺失或分类失败时，路由安全地退回普通聊天；不会用正则词表接管。
+
+### 后续发布约束：Docker Compose
+
+本地调试阶段可以按组件独立启动和验证；面向用户发布时，使用 Docker/Docker Compose 统一编排前端、后端、PostgreSQL、Ollama 及其模型卷，避免用户逐项安装和启动。仓库已有基础 `Dockerfile`、前端镜像文件和 `docker-compose.yml`，后续应在此基础上补齐 Ollama 服务、模型初始化、健康检查、持久化卷、密钥注入和一键启动文档。当前工作只记录该发布目标，不把 Docker 集成宣称为已完成。
 
 ## 启动命令
 
