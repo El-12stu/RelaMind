@@ -1,5 +1,6 @@
 package io.el12stu.RelaMind.repository;
 
+import io.el12stu.RelaMind.TestDatabase;
 import io.el12stu.RelaMind.model.DiaryEntry;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,8 +19,8 @@ class DiaryRepositoryTest {
     void setUp() {
         JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:diary-repository-" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
+        TestDatabase.migrate(dataSource);
         repository = new DiaryRepository(new JdbcTemplate(dataSource));
-        repository.initializeSchema();
     }
 
     @Test
@@ -67,5 +68,35 @@ class DiaryRepositoryTest {
         assertEquals(2, entries.size());
         assertEquals(newer.id(), entries.getFirst().id());
         assertEquals(older.id(), entries.getLast().id());
+    }
+
+    @Test
+    void versionsAnExistingUnmanagedDiarySchemaWithoutDroppingCanonicalRows() {
+        JdbcDataSource dataSource = new JdbcDataSource();
+        dataSource.setURL("jdbc:h2:mem:diary-legacy-" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("""
+                create table relamind_diary_entries (
+                    id varchar(36) primary key,
+                    owner_id varchar(255) not null,
+                    created_at timestamp not null,
+                    updated_at timestamp not null,
+                    content text not null,
+                    mood varchar(200)
+                )
+                """);
+        String existingId = java.util.UUID.randomUUID().toString();
+        jdbc.update("""
+                insert into relamind_diary_entries
+                    (id, owner_id, created_at, updated_at, content, mood)
+                values (?, ?, current_timestamp, current_timestamp, ?, null)
+                """, existingId, "owner-a", "legacy row");
+
+        TestDatabase.migrate(dataSource);
+        DiaryRepository migrated = new DiaryRepository(jdbc);
+        assertEquals("legacy row", migrated.findById("owner-a", java.util.UUID.fromString(existingId))
+                .orElseThrow().content());
+        migrated.enqueueIndexOperation("owner-a", java.util.UUID.fromString(existingId), "UPSERT");
+        assertEquals(1, migrated.pendingIndexOperations("owner-a").size());
     }
 }

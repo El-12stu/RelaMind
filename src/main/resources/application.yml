@@ -9,6 +9,9 @@ spring:
     url: ${SPRING_DATASOURCE_URL:jdbc:h2:file:./relamind-session}
     username: ${SPRING_DATASOURCE_USERNAME:sa}
     password: ${SPRING_DATASOURCE_PASSWORD:}
+  flyway:
+    baseline-on-migrate: true
+    baseline-version: 0
   ai:
     session:
       repository:

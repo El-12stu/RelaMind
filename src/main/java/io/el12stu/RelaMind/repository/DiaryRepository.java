@@ -1,7 +1,6 @@
 package io.el12stu.RelaMind.repository;
 
 import io.el12stu.RelaMind.model.DiaryEntry;
-import jakarta.annotation.PostConstruct;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
@@ -31,39 +30,6 @@ public class DiaryRepository {
 
     public DiaryRepository(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
-    }
-
-    /**
-     * Creates the small diary schema on first application startup. A migration
-     * tool can take ownership of this DDL once the project needs versioned
-     * production migrations.
-     */
-    @PostConstruct
-    public void initializeSchema() {
-        jdbcTemplate.execute("""
-                create table if not exists relamind_diary_entries (
-                    id varchar(36) primary key,
-                    owner_id varchar(255) not null,
-                    created_at timestamp not null,
-                    updated_at timestamp not null,
-                    content text not null,
-                    mood varchar(200)
-                )
-                """);
-        jdbcTemplate.execute("""
-                create table if not exists relamind_diary_tags (
-                    entry_id varchar(36) not null,
-                    owner_id varchar(255) not null,
-                    tag_order integer not null,
-                    tag varchar(255) not null,
-                    primary key (entry_id, tag_order),
-                    foreign key (entry_id) references relamind_diary_entries(id) on delete cascade
-                )
-                """);
-        jdbcTemplate.execute("""
-                create index if not exists idx_relamind_diary_owner_created
-                on relamind_diary_entries(owner_id, created_at)
-                """);
     }
 
     @Transactional
@@ -152,6 +118,80 @@ public class DiaryRepository {
                         """,
                 ownerId, id.toString()) > 0;
     }
+
+    @Transactional
+    public UUID enqueueIndexOperation(String ownerId, UUID id, String operation) {
+        UUID generation = UUID.randomUUID();
+        Timestamp now = Timestamp.from(Instant.now());
+        String product = jdbcTemplate.getDataSource() == null ? "" : databaseProductName();
+        if (product.contains("PostgreSQL")) {
+            jdbcTemplate.update("""
+                    insert into relamind_diary_index_outbox
+                        (entry_id, owner_id, operation, generation, attempts, last_error, updated_at)
+                    values (?, ?, ?, ?, 0, null, ?)
+                    on conflict (entry_id) do update set
+                        owner_id = excluded.owner_id,
+                        operation = excluded.operation,
+                        generation = excluded.generation,
+                        attempts = 0,
+                        last_error = null,
+                        updated_at = excluded.updated_at
+                    """, id.toString(), ownerId, operation, generation.toString(), now);
+        } else if (product.equals("H2")) {
+            jdbcTemplate.update("""
+                    merge into relamind_diary_index_outbox
+                        (entry_id, owner_id, operation, generation, attempts, last_error, updated_at)
+                    key (entry_id)
+                    values (?, ?, ?, ?, 0, null, ?)
+                    """, id.toString(), ownerId, operation, generation.toString(), now);
+        } else {
+            throw new IllegalStateException("Unsupported diary outbox database: " + product);
+        }
+        return generation;
+    }
+
+    @Transactional(readOnly = true)
+    public List<IndexWork> pendingIndexOperations(String ownerId) {
+        return jdbcTemplate.query("""
+                select entry_id, operation, generation, attempts
+                from relamind_diary_index_outbox
+                where owner_id = ?
+                order by updated_at, entry_id
+                """, (rs, rowNum) -> new IndexWork(
+                UUID.fromString(rs.getString("entry_id")),
+                rs.getString("operation"),
+                UUID.fromString(rs.getString("generation")),
+                rs.getInt("attempts")), ownerId);
+    }
+
+    @Transactional
+    public void markIndexSucceeded(String ownerId, IndexWork work) {
+        jdbcTemplate.update("""
+                delete from relamind_diary_index_outbox
+                where owner_id = ? and entry_id = ? and generation = ?
+                """, ownerId, work.entryId().toString(), work.generation().toString());
+    }
+
+    @Transactional
+    public void markIndexFailed(String ownerId, IndexWork work, Exception exception) {
+        jdbcTemplate.update("""
+                update relamind_diary_index_outbox
+                set attempts = attempts + 1, last_error = ?, updated_at = ?
+                where owner_id = ? and entry_id = ? and generation = ?
+                """,
+                exception.getClass().getSimpleName(), Timestamp.from(Instant.now()),
+                ownerId, work.entryId().toString(), work.generation().toString());
+    }
+
+    private String databaseProductName() {
+        try (var connection = jdbcTemplate.getDataSource().getConnection()) {
+            return connection.getMetaData().getDatabaseProductName();
+        } catch (java.sql.SQLException exception) {
+            throw new IllegalStateException("Cannot determine diary database dialect", exception);
+        }
+    }
+
+    public record IndexWork(UUID entryId, String operation, UUID generation, int attempts) {}
 
     private Map<UUID, List<String>> findTags(String ownerId, List<UUID> ids) {
         if (ids.isEmpty()) {

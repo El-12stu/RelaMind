@@ -1,5 +1,6 @@
 package io.el12stu.RelaMind.controller;
 
+import io.el12stu.RelaMind.TestDatabase;
 import io.el12stu.RelaMind.model.DiaryEntry;
 import io.el12stu.RelaMind.repository.DiaryRepository;
 import io.el12stu.RelaMind.service.DiaryService;
@@ -21,8 +22,8 @@ class DiaryControllerTest {
     void setUp() {
         JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:diary-controller-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
+        TestDatabase.migrate(dataSource);
         DiaryRepository repository = new DiaryRepository(new JdbcTemplate(dataSource));
-        repository.initializeSchema();
         controller = new DiaryController(new DiaryService(repository, "test-owner"));
     }
 

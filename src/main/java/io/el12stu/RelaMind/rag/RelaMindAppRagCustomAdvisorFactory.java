@@ -34,11 +34,11 @@ public class RelaMindAppRagCustomAdvisorFactory {
                 .build();
     }
 
-    static DocumentRetriever createDiaryDocumentRetriever(VectorStore vectorStore) {
+    public static DocumentRetriever createDiaryDocumentRetriever(VectorStore vectorStore) {
         return createDiaryDocumentRetriever(vectorStore, DEFAULT_OWNER_ID);
     }
 
-    static DocumentRetriever createDiaryDocumentRetriever(VectorStore vectorStore, String ownerId) {
+    public static DocumentRetriever createDiaryDocumentRetriever(VectorStore vectorStore, String ownerId) {
         Objects.requireNonNull(vectorStore, "vectorStore must not be null");
         if (ownerId == null || ownerId.isBlank()) {
             throw new IllegalArgumentException("ownerId must not be blank");

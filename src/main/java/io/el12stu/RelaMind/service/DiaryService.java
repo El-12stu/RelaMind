@@ -5,6 +5,8 @@ import io.el12stu.RelaMind.repository.DiaryRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.filter.Filter;
+import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -131,11 +133,16 @@ public class DiaryService {
     }
 
     private void scheduleIndexUpsert(DiaryEntry entry) {
-        afterCommit(() -> indexUpsert(entry));
+        scheduleIndex(entry.id(), "UPSERT");
     }
 
     private void scheduleIndexDelete(UUID id) {
-        afterCommit(() -> indexDelete(id));
+        scheduleIndex(id, "DELETE");
+    }
+
+    private void scheduleIndex(UUID id, String operation) {
+        diaryRepository.enqueueIndexOperation(ownerId, id, operation);
+        afterCommit(this::retryPendingIndexOperations);
     }
 
     private void afterCommit(Runnable operation) {
@@ -151,43 +158,80 @@ public class DiaryService {
         });
     }
 
-    private void indexUpsert(DiaryEntry entry) {
+    public int retryPendingIndexOperations() {
         if (vectorStore == null) {
-            return;
+            return 0;
         }
-        try {
-            vectorStore.delete(List.of(entry.id().toString()));
-            StringBuilder text = new StringBuilder();
-            text.append("Date: ").append(entry.createdAt()).append('\n');
-            if (entry.mood() != null) {
-                text.append("Mood: ").append(entry.mood()).append('\n');
+        int processed = 0;
+        for (DiaryRepository.IndexWork work : diaryRepository.pendingIndexOperations(ownerId)) {
+            try {
+                // Re-read canonical state so stale/replayed work converges to the latest SQL row.
+                Optional<DiaryEntry> current = diaryRepository.findById(ownerId, work.entryId());
+                if (current.isPresent()) {
+                    vectorStore.delete(List.of(work.entryId().toString()));
+                    vectorStore.add(List.of(toDocument(current.get())));
+                } else {
+                    vectorStore.delete(List.of(work.entryId().toString()));
+                }
+                diaryRepository.markIndexSucceeded(ownerId, work);
+                processed++;
+            } catch (Exception exception) {
+                diaryRepository.markIndexFailed(ownerId, work, exception);
+                log.warn("Diary index operation failed for {} ({}); retained for retry",
+                        work.entryId(), exception.getClass().getSimpleName());
             }
-            if (!entry.tags().isEmpty()) {
-                text.append("Tags: ").append(String.join(", ", entry.tags())).append('\n');
-            }
-            text.append("Content: ").append(entry.content());
-            Map<String, Object> metadata = Map.of(
-                    "type", "diary",
-                    "ownerId", ownerId,
-                    "documentId", entry.id().toString(),
-                    "createdAt", entry.createdAt().toString(),
-                    "updatedAt", entry.updatedAt().toString());
-            vectorStore.add(List.of(new Document(entry.id().toString(), text.toString(), metadata)));
-        } catch (Exception exception) {
-            log.warn("Diary {} committed to SQL but vector index refresh failed ({}); SQL remains canonical",
-                    entry.id(), exception.getClass().getSimpleName());
         }
+        return processed;
     }
 
-    private void indexDelete(UUID id) {
+    public IndexRebuildReport rebuildVectorIndex() {
         if (vectorStore == null) {
-            return;
+            return new IndexRebuildReport(List.of(), List.of());
         }
-        try {
-            vectorStore.delete(List.of(id.toString()));
-        } catch (Exception exception) {
-            log.warn("Diary {} committed to SQL but vector index delete failed ({}); stale derived data may remain",
-                    id, exception.getClass().getSimpleName());
+        Filter.Expression ownerDiaryFilter = new FilterExpressionBuilder()
+                .and(new FilterExpressionBuilder().eq("type", "diary"),
+                        new FilterExpressionBuilder().eq("ownerId", ownerId))
+                .build();
+        vectorStore.delete(ownerDiaryFilter);
+        List<DiaryEntry> entries = diaryRepository.findAll(ownerId);
+        List<Document> documents = entries.stream().map(this::toDocument).toList();
+        if (!documents.isEmpty()) {
+            vectorStore.add(documents);
+        }
+        List<UUID> expectedIds = entries.stream().map(DiaryEntry::id).toList();
+        List<UUID> projectedIds = documents.stream().map(document -> UUID.fromString(document.getId())).toList();
+        if (!expectedIds.equals(projectedIds)) {
+            throw new IllegalStateException("Diary index rebuild ID reconciliation failed");
+        }
+        return new IndexRebuildReport(expectedIds, projectedIds);
+    }
+
+    private Document toDocument(DiaryEntry entry) {
+        StringBuilder text = new StringBuilder();
+        text.append("Date: ").append(entry.createdAt()).append('\n');
+        if (entry.mood() != null) {
+            text.append("Mood: ").append(entry.mood()).append('\n');
+        }
+        if (!entry.tags().isEmpty()) {
+            text.append("Tags: ").append(String.join(", ", entry.tags())).append('\n');
+        }
+        text.append("Content: ").append(entry.content());
+        Map<String, Object> metadata = Map.of(
+                "type", "diary",
+                "ownerId", ownerId,
+                "documentId", entry.id().toString(),
+                "createdAt", entry.createdAt().toString(),
+                "updatedAt", entry.updatedAt().toString());
+        return new Document(entry.id().toString(), text.toString(), metadata);
+    }
+
+    public record IndexRebuildReport(List<UUID> canonicalIds, List<UUID> projectedIds) {
+        public IndexRebuildReport {
+            canonicalIds = List.copyOf(canonicalIds);
+            projectedIds = List.copyOf(projectedIds);
+        }
+        public boolean reconciled() {
+            return canonicalIds.equals(projectedIds);
         }
     }
 }
