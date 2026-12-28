@@ -27,6 +27,8 @@ import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.util.List;
 import java.util.function.Consumer;
@@ -73,6 +75,9 @@ public class RelaMindApp {
         "回答风格：\n" +
         "- 引用具体的时间、事件，让回答更有说服力\n" +
         "- 例如：'根据你2023年3月的记录，当时你...' 或 '我注意到你在过去一年中...'";
+
+    private static final String RAG_UNAVAILABLE_MESSAGE =
+            "当前运行配置尚未接入日记向量检索，因此我无法查询历史日记。你可以先在成长日记页面查看和管理记录。";
 
     /**
      * 初始化 ChatClient
@@ -193,6 +198,9 @@ public class RelaMindApp {
      * @return
      */
     public String doChatWithRag(String message, String chatId) {
+        if (RelaMindappvectorstore == null) {
+            return RAG_UNAVAILABLE_MESSAGE;
+        }
         // 查询重写
         String rewrittenMessage = queryRewriter.doQueryRewrite(message);
         ChatResponse chatResponse = chatClient
@@ -225,6 +233,9 @@ public class RelaMindApp {
      * RAG 流式版本
      */
     public Flux<String> doChatWithRagByStream(String message, String chatId) {
+        if (RelaMindappvectorstore == null) {
+            return Flux.just(RAG_UNAVAILABLE_MESSAGE, "[DONE]");
+        }
         String rewrittenMessage = queryRewriter.doQueryRewrite(message);
         return chatClient
                 .prompt()
@@ -314,74 +325,40 @@ public class RelaMindApp {
      */
     public String smartChat(String message, String chatId) {
         IntentDetectionResult intentResult = intentDetectionService.detectIntent(message);
-        ChatIntent intent = intentResult.getIntent();
-        double confidence = intentResult.getConfidence();
-        boolean needConfirmation = intentResult.getNeedConfirmation();
+        ChatIntent intent = intentResult.intent();
         
-        log.info("Smart route selected; intent={}, confidence={}, requiresConfirmation={}",
-                intent, confidence, needConfirmation);
-
-        // 如果置信度低，在回复中询问用户确认
-        String confirmationPrompt = needConfirmation 
-            ? "\n\n[系统提示：我对你的意图理解可能不够准确，如果这不是你想要的，请告诉我。]" 
-            : "";
-
-        String response = switch (intent) {
+        log.info("Smart route selected; intent={}, confidence={}", intent, intentResult.confidence());
+        return switch (intent) {
             case RAG_QUERY -> {
-                // 使用 RAG 检索历史记录
-                log.info("使用 RAG 模式回答");
+                log.info("Using diary retrieval route");
                 yield doChatWithRag(message, chatId);
             }
             case TOOL_CALL -> {
-                // 使用工具调用
-                log.info("使用工具调用模式");
+                log.info("Using tool route");
                 yield doChatWithTools(message, chatId);
             }
             case NORMAL_CHAT -> {
-                // 普通聊天
-                log.info("使用普通聊天模式");
+                log.info("Using normal chat route");
                 yield doChat(message, chatId);
             }
         };
-
-        return response + confirmationPrompt;
     }
 
     /**
      * 智能聊天路由 - 流式版本
      */
     public Flux<String> smartChatByStream(String message, String chatId) {
-        IntentDetectionResult intentResult = intentDetectionService.detectIntent(message);
-        ChatIntent intent = intentResult.getIntent();
-        double confidence = intentResult.getConfidence();
-        boolean needConfirmation = intentResult.getNeedConfirmation();
-        
-        log.info("Smart streaming route selected; intent={}, confidence={}, requiresConfirmation={}",
-                intent, confidence, needConfirmation);
-
-        Flux<String> response = switch (intent) {
-            case RAG_QUERY -> {
-                // RAG 流式返回
-                log.info("使用 RAG 模式回答（流式）");
-                yield doChatWithRagByStream(message, chatId);
-            }
-            case TOOL_CALL -> {
-                // 工具调用流式返回
-                log.info("使用工具调用模式（流式）");
-                yield doChatWithToolsByStream(message, chatId);
-            }
-            case NORMAL_CHAT -> {
-                // 普通聊天流式返回
-                log.info("使用普通聊天模式（流式）");
-                yield doChatByStream(message, chatId);
-            }
-        };
-
-        // 如果置信度低，在最后添加确认提示
-        if (needConfirmation) {
-            return response.concatWith(Flux.just("\n\n[系统提示：我对你的意图理解可能不够准确，如果这不是你想要的，请告诉我。]"));
-        }
-        
-        return response;
+        return Mono.fromCallable(() -> intentDetectionService.detectIntent(message))
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMapMany(intentResult -> {
+                    ChatIntent intent = intentResult.intent();
+                    log.info("Smart streaming route selected; intent={}, confidence={}",
+                            intent, intentResult.confidence());
+                    return switch (intent) {
+                        case RAG_QUERY -> doChatWithRagByStream(message, chatId);
+                        case TOOL_CALL -> doChatWithToolsByStream(message, chatId);
+                        case NORMAL_CHAT -> doChatByStream(message, chatId);
+                    };
+                });
     }
 }

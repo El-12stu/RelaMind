@@ -1,40 +1,70 @@
 <template>
   <div class="diary-container">
-    <div class="header">
-      <div class="back-button" @click="goBack">返回</div>
-      <div class="title-section">
-        <h1 class="title">📝 记录心情</h1>
-        <div class="subtitle">记录你的感想和心情，让 RelaMind 更好地了解你</div>
+    <header class="header">
+      <button type="button" class="back-button" @click="goBack">返回首页</button>
+      <div class="title-section" aria-label="RelaMind">
+        <span class="brand-symbol" aria-hidden="true">R</span>
+        <span class="brand-name">RELAMIND</span>
       </div>
       <div class="date-display">{{ currentDate }}</div>
-    </div>
+    </header>
     
-    <div class="main-content-wrapper">
-      <div class="diary-form">
+    <main class="main-content-wrapper">
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-dot"></span> INNER SPACE <span>·</span> 今日自我对话</div>
+          <h1 class="hero-title">给心情一个<br /><em>被听见的空间</em></h1>
+          <p class="hero-subtitle">不必组织得很好，也不必马上想明白。<br />从此刻真实的感受开始就好。</p>
+          <div class="hero-note"><span aria-hidden="true">✦</span> {{ currentDate }}</div>
+        </div>
+        <div class="hero-visual" aria-hidden="true">
+          <span class="star star-one"></span>
+          <span class="star star-two"></span>
+          <span class="star star-three"></span>
+          <span class="orbit orbit-outer"></span>
+          <span class="orbit orbit-inner"></span>
+          <span class="moon-glow"></span>
+          <span class="moon-core"></span>
+        </div>
+      </section>
+
+      <section class="diary-form">
         <div v-if="editingDiaryId" class="editing-note">
           正在修改 {{ editingDate }} 的日记
           <button type="button" @click="cancelEdit">取消修改</button>
         </div>
+        <div class="form-intro">
+          <span class="section-kicker">01 <span>/</span> CHECK IN</span>
+          <h2>此刻的你，感觉如何？</h2>
+          <p>选择一个最贴近现在的心情，然后把想说的话留下来。</p>
+        </div>
         <!-- 心情选择 -->
-        <div class="form-section">
-          <label class="form-label">今天的心情</label>
-          <div class="mood-selector">
-            <div 
+        <fieldset class="form-section mood-section">
+          <legend class="form-label">此刻的心情 <span>可选</span></legend>
+          <div class="mood-selector" role="group" aria-label="选择此刻的心情">
+            <button
+              type="button"
               v-for="mood in moods" 
               :key="mood.value"
               class="mood-item"
-              :class="{ active: selectedMood === mood.value }"
-              @click="selectedMood = mood.value"
+              :class="[`mood-${mood.value}`, { active: selectedMood === mood.value }]"
+              :aria-pressed="selectedMood === mood.value"
+              :aria-label="`心情：${mood.label}`"
+              @click="toggleMood(mood.value)"
             >
-              <span class="mood-emoji">{{ mood.emoji }}</span>
+              <span class="mood-orb" aria-hidden="true"><span class="mood-emoji">{{ mood.emoji }}</span></span>
               <span class="mood-text">{{ mood.label }}</span>
-            </div>
+            </button>
           </div>
-        </div>
+          <p class="mood-hint" aria-live="polite">
+            <span class="hint-sparkle" aria-hidden="true">✦</span>
+            {{ selectedMood ? `已选择「${moodLabel(selectedMood)}」` : '还没有确定的答案？也可以先跳过。' }}
+          </p>
+        </fieldset>
 
         <!-- 标签选择 -->
         <div class="form-section">
-          <label class="form-label">标签（可选）</label>
+          <label class="form-label" for="diary-tag-input">给这段经历一个主题 <span>可选</span></label>
           <div class="tags-input">
             <div class="tag-list">
               <span 
@@ -43,10 +73,11 @@
                 class="tag-item"
               >
                 {{ tag }}
-                <span class="tag-remove" @click="removeTag(index)">×</span>
+                <button type="button" class="tag-remove" :aria-label="`移除标签 ${tag}`" @click="removeTag(index)">×</button>
               </span>
             </div>
             <input 
+              id="diary-tag-input"
               v-model="tagInput"
               type="text"
               class="tag-input"
@@ -55,27 +86,32 @@
             />
           </div>
           <div class="common-tags">
-            <span 
+            <button
+              type="button"
               v-for="tag in commonTags" 
               :key="tag"
               class="common-tag"
               @click="addCommonTag(tag)"
             >
               {{ tag }}
-            </span>
+            </button>
           </div>
         </div>
 
         <!-- 日记内容 -->
-        <div class="form-section">
-          <label class="form-label">记录你的感想</label>
+        <div class="form-section writing-section">
+          <label class="form-label" for="diary-content">写下此刻 <span>只属于你的空间</span></label>
           <textarea
+            id="diary-content"
             v-model="diaryContent"
             class="diary-textarea"
-            placeholder="今天发生了什么？你有什么感想？记录下来，让 RelaMind 帮你回顾和分析..."
+            placeholder="今天有什么时刻留在了你心里？&#10;&#10;可以写一件小事、一种感觉，或一个还没有答案的问题……"
             rows="12"
           ></textarea>
-          <div class="char-count">{{ diaryContent.length }} 字</div>
+          <div class="writing-meta">
+            <span class="writing-prompt"><span aria-hidden="true">☾</span> 慢一点，听听自己真正想说什么</span>
+            <span class="char-count">{{ diaryContent.length }} 字</span>
+          </div>
         </div>
 
         <!-- 操作按钮 -->
@@ -101,6 +137,7 @@
         <div v-if="saveMessage" :class="['save-message', saveSuccess ? 'success' : 'error']">
           {{ saveMessage }}
         </div>
+      </section>
 
       <section class="diary-panel">
         <div class="panel-heading">
@@ -211,8 +248,7 @@
           </details>
         </article>
       </section>
-      </div>
-    </div>
+    </main>
     
     <div class="footer-container">
       <AppFooter />
@@ -317,6 +353,10 @@ const addCommonTag = (tag) => {
 // 移除标签
 const removeTag = (index) => {
   selectedTags.value.splice(index, 1)
+}
+
+const toggleMood = (mood) => {
+  selectedMood.value = selectedMood.value === mood ? '' : mood
 }
 
 // 清空表单
@@ -1060,6 +1100,934 @@ onMounted(() => {
     text-align: center;
     margin-top: 8px;
     order: 3;
+  }
+}
+
+/* RelaMind diary: a calm, luminous writing space */
+.diary-container {
+  isolation: isolate;
+  color: #f3f1fb;
+  background:
+    radial-gradient(ellipse at 10% 8%, rgba(87, 91, 164, 0.22), transparent 35%),
+    radial-gradient(ellipse at 92% 34%, rgba(110, 66, 151, 0.16), transparent 32%),
+    linear-gradient(145deg, #0b1020 0%, #10172a 48%, #151329 100%);
+  font-family: Inter, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.diary-container::before {
+  position: fixed;
+  z-index: -1;
+  inset: -20%;
+  content: "";
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 30% 26%, rgba(132, 120, 255, 0.12), transparent 22%),
+    radial-gradient(ellipse at 72% 68%, rgba(103, 196, 215, 0.07), transparent 24%);
+  filter: blur(28px);
+  animation: aurora-drift 24s ease-in-out infinite alternate;
+}
+
+.header {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 1160px);
+  box-sizing: border-box;
+  align-self: center;
+  padding: 20px 28px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(207, 202, 255, 0.1);
+  box-shadow: none;
+}
+
+.back-button {
+  color: rgba(237, 235, 250, 0.76);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(220, 215, 255, 0.14);
+  border-radius: 999px;
+  padding: 10px 16px;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  transition: color 180ms ease, border-color 180ms ease, background 180ms ease;
+}
+
+.back-button:hover {
+  color: #fff;
+  transform: none;
+  background: rgba(170, 157, 255, 0.11);
+  border-color: rgba(198, 185, 255, 0.3);
+}
+
+.back-button:before {
+  content: "↖";
+  margin-right: 9px;
+}
+
+.title-section {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+}
+
+.brand-symbol {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid rgba(209, 199, 255, 0.42);
+  border-radius: 50%;
+  color: #e3d8ff;
+  font-family: Georgia, serif;
+  font-size: 17px;
+  box-shadow: 0 0 20px rgba(182, 152, 255, 0.16);
+}
+
+.brand-name {
+  color: rgba(235, 231, 250, 0.76);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.2em;
+}
+
+.date-display {
+  padding: 8px 13px;
+  color: rgba(231, 227, 247, 0.72);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(220, 215, 255, 0.12);
+  border-radius: 999px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+.main-content-wrapper {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 1056px);
+  box-sizing: border-box;
+  padding: 38px 28px 76px;
+}
+
+.hero {
+  position: relative;
+  display: flex;
+  min-height: 302px;
+  box-sizing: border-box;
+  align-items: center;
+  overflow: hidden;
+  padding: 42px 54px;
+  border: 1px solid rgba(210, 199, 255, 0.17);
+  border-radius: 30px;
+  background:
+    linear-gradient(112deg, rgba(34, 38, 68, 0.92), rgba(28, 27, 54, 0.74) 55%, rgba(38, 29, 62, 0.8)),
+    rgba(20, 23, 40, 0.88);
+  box-shadow: 0 24px 80px rgba(3, 5, 18, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  animation: card-arrive 760ms cubic-bezier(0.2, 0.7, 0.25, 1) both;
+}
+
+.hero::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background: linear-gradient(108deg, transparent 28%, rgba(183, 166, 255, 0.045) 70%, transparent);
+}
+
+.hero-copy {
+  position: relative;
+  z-index: 2;
+  max-width: 550px;
+}
+
+.eyebrow,
+.section-kicker {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #c9b6f5;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.16em;
+}
+
+.eyebrow > span:not(.eyebrow-dot) {
+  opacity: 0.56;
+}
+
+.eyebrow-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #b7a2f7;
+  box-shadow: 0 0 12px #b7a2f7;
+}
+
+.hero-title {
+  margin: 22px 0 12px;
+  color: #f4f0fc;
+  font-family: "Songti SC", "STSong", Georgia, serif;
+  font-size: clamp(34px, 5vw, 51px);
+  font-weight: 450;
+  letter-spacing: 0.045em;
+  line-height: 1.32;
+}
+
+.hero-title em {
+  color: #d4c2ff;
+  font-style: normal;
+  text-shadow: 0 0 34px rgba(182, 148, 255, 0.18);
+}
+
+.hero-subtitle {
+  margin: 0;
+  color: rgba(228, 225, 243, 0.64);
+  font-size: 13px;
+  line-height: 1.95;
+}
+
+.hero-note {
+  margin-top: 24px;
+  color: rgba(217, 210, 240, 0.59);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+
+.hero-note span {
+  margin-right: 7px;
+  color: #d4bbff;
+}
+
+.hero-visual {
+  position: absolute;
+  top: 0;
+  right: 3%;
+  width: 43%;
+  height: 100%;
+  opacity: 0.95;
+  pointer-events: none;
+}
+
+.orbit {
+  position: absolute;
+  top: 50%;
+  left: 52%;
+  display: block;
+  border: 1px solid rgba(212, 195, 255, 0.2);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.orbit-outer {
+  width: 260px;
+  height: 260px;
+  animation: orbit-turn 32s linear infinite;
+}
+
+.orbit-outer::before,
+.orbit-inner::after {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  content: "";
+  border-radius: 50%;
+  background: #ddd0ff;
+  box-shadow: 0 0 14px 4px rgba(206, 185, 255, 0.65);
+}
+
+.orbit-outer::before {
+  top: 33px;
+  left: 34px;
+}
+
+.orbit-inner {
+  width: 186px;
+  height: 186px;
+  border-color: rgba(189, 181, 235, 0.15);
+  transform: translate(-50%, -50%) rotate(-32deg) scaleY(0.74);
+}
+
+.orbit-inner::after {
+  right: 15px;
+  bottom: 37px;
+  width: 4px;
+  height: 4px;
+  background: #9ed8e8;
+  box-shadow: 0 0 12px 4px rgba(125, 209, 229, 0.52);
+}
+
+.moon-glow {
+  position: absolute;
+  top: 50%;
+  left: 52%;
+  width: 155px;
+  height: 155px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(191, 161, 255, 0.25), rgba(115, 111, 191, 0.11) 40%, transparent 72%);
+  filter: blur(8px);
+  transform: translate(-50%, -50%);
+  animation: moon-breathe 5s ease-in-out infinite;
+}
+
+.moon-core {
+  position: absolute;
+  top: 50%;
+  left: 52%;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.95), transparent 8%),
+    radial-gradient(circle at 38% 34%, #e4d8ff 0%, #bea8f0 28%, #7e80b7 64%, #505681 100%);
+  box-shadow: 0 0 52px rgba(174, 150, 245, 0.38), inset -12px -12px 24px rgba(28, 28, 65, 0.3);
+  transform: translate(-50%, -50%);
+  animation: moon-breathe 5s ease-in-out infinite;
+}
+
+.star {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #e9e1ff;
+  box-shadow: 0 0 11px 3px rgba(222, 211, 255, 0.38);
+  animation: star-glimmer 3s ease-in-out infinite alternate;
+}
+
+.star-one { top: 22%; left: 18%; }
+.star-two { right: 10%; top: 34%; animation-delay: 900ms; }
+.star-three { bottom: 20%; left: 29%; width: 2px; height: 2px; animation-delay: 1500ms; }
+
+.diary-form,
+.diary-panel {
+  box-sizing: border-box;
+  margin-top: 22px;
+  padding: 34px 40px;
+  border: 1px solid rgba(205, 197, 240, 0.14);
+  border-radius: 26px;
+  background: linear-gradient(145deg, rgba(27, 31, 52, 0.82), rgba(22, 25, 44, 0.78));
+  box-shadow: 0 22px 70px rgba(2, 5, 18, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  backdrop-filter: blur(20px);
+  animation: card-arrive 820ms 90ms cubic-bezier(0.2, 0.7, 0.25, 1) both;
+}
+
+.form-intro {
+  margin-bottom: 28px;
+}
+
+.section-kicker {
+  color: #b8a4e8;
+  font-size: 9px;
+  letter-spacing: 0.18em;
+}
+
+.section-kicker span {
+  color: rgba(200, 192, 225, 0.4);
+}
+
+.form-intro h2 {
+  margin: 11px 0 6px;
+  color: #f2effa;
+  font-family: "Songti SC", "STSong", Georgia, serif;
+  font-size: 25px;
+  font-weight: 500;
+  letter-spacing: 0.025em;
+}
+
+.form-intro p {
+  margin: 0;
+  color: rgba(222, 219, 238, 0.58);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.form-section {
+  margin: 0 0 29px;
+}
+
+.mood-section {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.form-label {
+  margin-bottom: 13px;
+  color: rgba(240, 237, 250, 0.9);
+  font-size: 13px;
+  font-weight: 570;
+  letter-spacing: 0.025em;
+}
+
+.form-label span {
+  margin-left: 6px;
+  color: rgba(201, 194, 222, 0.43);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.mood-selector {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mood-item {
+  --mood-tone: #b9a3ed;
+  display: flex;
+  min-width: 0;
+  min-height: 93px;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 12px 8px;
+  color: rgba(232, 228, 245, 0.73);
+  background: rgba(10, 14, 29, 0.31);
+  border: 1px solid rgba(202, 194, 231, 0.11);
+  border-radius: 16px;
+  font: inherit;
+  cursor: pointer;
+  flex-direction: column;
+  transition: transform 220ms ease, border-color 220ms ease, background 220ms ease, box-shadow 220ms ease;
+}
+
+.mood-happy { --mood-tone: #efc77e; }
+.mood-excited { --mood-tone: #f39b8e; }
+.mood-calm { --mood-tone: #91c9c2; }
+.mood-tired { --mood-tone: #a4b0d6; }
+.mood-sad { --mood-tone: #92a9e4; }
+.mood-anxious { --mood-tone: #c1a4ed; }
+.mood-angry { --mood-tone: #ed918c; }
+.mood-confused { --mood-tone: #d0b77e; }
+
+.mood-item:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--mood-tone) 45%, transparent);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.mood-item.active {
+  color: #fff;
+  border-color: color-mix(in srgb, var(--mood-tone) 58%, transparent);
+  background: color-mix(in srgb, var(--mood-tone) 11%, rgba(18, 20, 39, 0.9));
+  box-shadow: 0 0 28px color-mix(in srgb, var(--mood-tone) 14%, transparent), inset 0 0 18px color-mix(in srgb, var(--mood-tone) 7%, transparent);
+}
+
+.mood-item:focus-visible,
+.common-tag:focus-visible,
+.tag-remove:focus-visible,
+.btn:focus-visible,
+.back-button:focus-visible,
+.range-selector button:focus-visible {
+  outline: 2px solid #c9b4ff;
+  outline-offset: 3px;
+}
+
+.mood-orb {
+  display: grid;
+  width: 39px;
+  height: 39px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--mood-tone) 20%, transparent);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, color-mix(in srgb, var(--mood-tone) 19%, transparent), rgba(18, 20, 37, 0.72) 75%);
+  transition: box-shadow 220ms ease, transform 220ms ease;
+}
+
+.mood-item.active .mood-orb {
+  box-shadow: 0 0 18px color-mix(in srgb, var(--mood-tone) 35%, transparent);
+  transform: scale(1.06);
+}
+
+.mood-emoji {
+  margin: 0;
+  font-size: 19px;
+  filter: saturate(0.82);
+}
+
+.mood-text {
+  color: inherit;
+  font-size: 11px;
+}
+
+.mood-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 19px;
+  margin: 12px 0 0;
+  color: rgba(208, 201, 228, 0.53);
+  font-size: 11px;
+}
+
+.hint-sparkle {
+  color: #bba4f1;
+  font-size: 12px;
+}
+
+.tags-input {
+  min-height: 48px;
+  padding: 8px 12px;
+  background: rgba(10, 14, 29, 0.38);
+  border: 1px solid rgba(202, 194, 231, 0.13);
+  border-radius: 13px;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.tags-input:focus-within {
+  border-color: rgba(190, 169, 241, 0.5);
+  box-shadow: 0 0 0 3px rgba(172, 144, 235, 0.08);
+}
+
+.tag-item {
+  padding: 6px 9px 6px 12px;
+  color: #ddd3f5;
+  background: rgba(169, 143, 226, 0.14);
+  border: 1px solid rgba(190, 168, 237, 0.22);
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+.tag-remove {
+  display: inline-grid;
+  width: 17px;
+  height: 17px;
+  place-items: center;
+  margin-left: 5px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.tag-input {
+  color: #f4f0fb;
+  font-size: 12px;
+}
+
+.tag-input::placeholder,
+.diary-textarea::placeholder,
+.review-question::placeholder {
+  color: rgba(199, 195, 218, 0.36);
+}
+
+.common-tags {
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.common-tag {
+  padding: 6px 10px;
+  color: rgba(220, 215, 236, 0.62);
+  background: transparent;
+  border: 1px solid rgba(201, 193, 229, 0.1);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  transition: color 180ms ease, border-color 180ms ease, background 180ms ease;
+}
+
+.common-tag:hover {
+  color: #e9dfff;
+  background: rgba(166, 143, 219, 0.1);
+  border-color: rgba(201, 177, 244, 0.3);
+}
+
+.diary-textarea {
+  display: block;
+  min-height: 250px;
+  box-sizing: border-box;
+  padding: 21px 22px;
+  color: #f0edf8;
+  background:
+    linear-gradient(145deg, rgba(9, 13, 27, 0.64), rgba(18, 18, 39, 0.58)),
+    rgba(12, 15, 29, 0.72);
+  border: 1px solid rgba(202, 194, 231, 0.14);
+  border-radius: 17px;
+  font-family: "Songti SC", "STSong", Georgia, serif;
+  font-size: 15px;
+  line-height: 1.95;
+  resize: vertical;
+  transition: border-color 200ms ease, box-shadow 200ms ease, background 200ms ease;
+}
+
+.diary-textarea:focus,
+.review-question:focus {
+  border-color: rgba(192, 168, 244, 0.5);
+  background-color: rgba(14, 17, 34, 0.88);
+  box-shadow: 0 0 0 4px rgba(168, 143, 228, 0.075), 0 10px 30px rgba(4, 5, 17, 0.12);
+}
+
+.writing-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.writing-prompt {
+  color: rgba(204, 198, 224, 0.5);
+  font-size: 10px;
+}
+
+.writing-prompt span {
+  margin-right: 5px;
+  color: #bba6ec;
+  font-size: 13px;
+}
+
+.char-count {
+  margin: 0;
+  color: rgba(205, 198, 227, 0.46);
+  font-size: 10px;
+}
+
+.form-actions {
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 18px;
+  border-top: 1px solid rgba(205, 197, 234, 0.09);
+}
+
+.btn {
+  padding: 12px 18px;
+  border-radius: 12px;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.btn-secondary {
+  color: rgba(229, 224, 244, 0.7);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(208, 200, 235, 0.14);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: rgba(182, 163, 229, 0.09);
+  border-color: rgba(208, 187, 250, 0.26);
+}
+
+.btn-primary {
+  padding-inline: 22px;
+  color: #fff;
+  background: linear-gradient(115deg, #9882d9, #7664ba 58%, #8f70bd);
+  border: 1px solid rgba(227, 214, 255, 0.2);
+  box-shadow: 0 8px 23px rgba(110, 83, 177, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.19);
+}
+
+.btn-primary:hover:not(:disabled) {
+  box-shadow: 0 10px 28px rgba(128, 97, 199, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transform: translateY(-1px);
+}
+
+.save-message {
+  border-radius: 12px;
+}
+
+.diary-panel {
+  margin-top: 18px;
+  padding: 28px 34px;
+  border-radius: 22px;
+}
+
+.panel-heading h2 {
+  color: #f1edf9;
+  font-family: "Songti SC", "STSong", Georgia, serif;
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.panel-heading p,
+.helper-copy,
+.review-disclaimer {
+  color: rgba(214, 210, 231, 0.52);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.range-selector {
+  background: rgba(8, 11, 24, 0.6);
+  border: 1px solid rgba(201, 193, 231, 0.08);
+  border-radius: 999px;
+}
+
+.range-selector button {
+  color: rgba(218, 214, 236, 0.57);
+  font-size: 11px;
+}
+
+.range-selector button.active {
+  color: #f4efff;
+  background: rgba(156, 132, 215, 0.37);
+}
+
+.review-question {
+  padding: 14px 15px;
+  color: #f0edf8;
+  background: rgba(9, 13, 27, 0.54);
+  border-color: rgba(202, 194, 231, 0.14);
+  border-radius: 13px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.review-actions {
+  gap: 14px;
+}
+
+.insight-card,
+.evidence-card,
+.history-entry {
+  background: rgba(9, 13, 27, 0.35);
+  border-color: rgba(205, 197, 234, 0.1);
+  border-radius: 14px;
+}
+
+.history-entry-heading strong {
+  color: #eae5f5;
+  font-size: 12px;
+}
+
+.history-entry-heading > span,
+.review-chip {
+  color: #d6c9f4;
+  background: rgba(165, 141, 220, 0.12);
+  border: 1px solid rgba(193, 170, 240, 0.14);
+}
+
+.edit-entry,
+.delete-entry {
+  font-size: 11px;
+}
+
+.edit-entry { color: #c6b4ee; }
+.delete-entry { color: #e3a8b2; }
+
+.history-tags,
+.history-entry details,
+.empty-state {
+  color: rgba(215, 210, 231, 0.58);
+}
+
+.footer-container {
+  position: relative;
+  z-index: 1;
+  margin-top: auto;
+}
+
+.footer-container :deep(.app-footer) {
+  background: rgba(10, 13, 26, 0.6);
+  border-top-color: rgba(205, 197, 234, 0.1);
+}
+
+@keyframes card-arrive {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes aurora-drift {
+  from { transform: translate3d(-1.5%, -1%, 0) scale(1); }
+  to { transform: translate3d(1.5%, 1%, 0) scale(1.05); }
+}
+
+@keyframes moon-breathe {
+  0%, 100% { filter: brightness(0.96); }
+  50% { filter: brightness(1.12); }
+}
+
+@keyframes orbit-turn {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+@keyframes star-glimmer {
+  from { opacity: 0.45; transform: scale(0.8); }
+  to { opacity: 1; transform: scale(1.35); }
+}
+
+@media (max-width: 800px) {
+  .main-content-wrapper {
+    padding: 24px 18px 54px;
+  }
+
+  .hero {
+    min-height: 270px;
+    padding: 34px 32px;
+  }
+
+  .hero-visual {
+    right: -12%;
+    width: 55%;
+    opacity: 0.58;
+  }
+
+  .hero-copy {
+    max-width: 76%;
+  }
+
+  .mood-selector {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .mood-item {
+    min-height: 82px;
+  }
+}
+
+@media (max-width: 560px) {
+  .header {
+    padding: 15px 17px;
+  }
+
+  .back-button {
+    padding: 9px 11px;
+    font-size: 10px;
+  }
+
+  .title-section {
+    gap: 6px;
+  }
+
+  .brand-symbol {
+    width: 24px;
+    height: 24px;
+    font-size: 14px;
+  }
+
+  .brand-name {
+    font-size: 8px;
+    letter-spacing: 0.13em;
+  }
+
+  .date-display {
+    max-width: 106px;
+    padding: 7px 9px;
+    overflow: hidden;
+    font-size: 9px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .main-content-wrapper {
+    padding: 18px 13px 42px;
+  }
+
+  .hero {
+    min-height: 280px;
+    padding: 30px 23px;
+    border-radius: 24px;
+  }
+
+  .hero-copy {
+    max-width: 88%;
+  }
+
+  .hero-title {
+    font-size: 35px;
+  }
+
+  .hero-subtitle {
+    font-size: 11px;
+  }
+
+  .hero-visual {
+    right: -36%;
+    width: 75%;
+    opacity: 0.37;
+  }
+
+  .orbit-outer {
+    width: 215px;
+    height: 215px;
+  }
+
+  .orbit-inner {
+    width: 158px;
+    height: 158px;
+  }
+
+  .moon-core {
+    width: 64px;
+    height: 64px;
+  }
+
+  .diary-form,
+  .diary-panel {
+    margin-top: 14px;
+    padding: 24px 18px;
+    border-radius: 20px;
+  }
+
+  .form-intro h2 {
+    font-size: 22px;
+  }
+
+  .mood-selector {
+    gap: 7px;
+  }
+
+  .mood-item {
+    min-height: 76px;
+    padding: 9px 4px;
+    border-radius: 13px;
+  }
+
+  .mood-orb {
+    width: 34px;
+    height: 34px;
+  }
+
+  .mood-emoji {
+    font-size: 17px;
+  }
+
+  .mood-text {
+    font-size: 10px;
+  }
+
+  .diary-textarea {
+    min-height: 220px;
+    padding: 17px;
+    font-size: 14px;
+  }
+
+  .writing-prompt {
+    max-width: 70%;
+    line-height: 1.5;
+  }
+
+  .panel-heading,
+  .review-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .history-entry-heading {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .diary-container::before,
+  .hero,
+  .diary-form,
+  .diary-panel,
+  .moon-core,
+  .moon-glow,
+  .orbit-outer,
+  .star {
+    animation: none;
+  }
+
+  .mood-item,
+  .btn,
+  .back-button {
+    transition: none;
   }
 }
 </style>

@@ -13,6 +13,16 @@ spring:
     baseline-on-migrate: true
     baseline-version: 0
   ai:
+    model:
+      chat: dashscope
+      embedding: dashscope
+      # Enable the lightweight local intent router with SPRING_AI_MODEL_DECISION=ollama.
+      decision: ${SPRING_AI_MODEL_DECISION:${RELAMIND_DECISION_MODEL:none}}
+      image: none
+      moderation: none
+      audio:
+        speech: none
+        transcription: none
     session:
       repository:
         jdbc:
@@ -28,6 +38,8 @@ spring:
       base-url: http://localhost:11434
       chat:
         model: gemma3:1b
+      decision:
+        model: ${RELAMIND_INTENT_MODEL:d1-omni:600m}
 # 临时注释，便于大家开发调试和部署（实际需要启动 MCP 服务）
 #    mcp:
 #      client:
@@ -87,3 +99,7 @@ relamind:
     owner-id: ${RELAMIND_SESSION_OWNER_ID:local-owner}
   diary:
     zone-id: ${RELAMIND_DIARY_ZONE_ID:Asia/Shanghai}
+  intent-routing:
+    # Initial conservative gates; calibrate against an explicitly labeled Chinese test set.
+    minimum-rag-confidence: ${RELAMIND_INTENT_RAG_CONFIDENCE:0.72}
+    minimum-tool-confidence: ${RELAMIND_INTENT_TOOL_CONFIDENCE:0.88}
