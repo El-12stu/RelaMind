@@ -10,7 +10,7 @@
 
 RelaMind 是一个基于 Spring AI 的个人日记与反思助手原型。它提供聊天、个人日记 CRUD、按时间范围生成的来源可核对回顾，以及一个可选的 ReAct 任务助手。当前适合单用户本地试用和技术验证；它还没有登录认证，`RELAMIND_SESSION_OWNER_ID` 只是单用户部署命名空间，不能保护公开的多用户服务。
 
-项目的重构方向、Spring AI 2.1.1 迁移策略、已完成切片和后续验收标准见[产品与架构路线](docs/product-architecture-roadmap.md)。当前已实现手动、带来源的周期回顾；目标实验、长期记忆确认和量化评测仍是后续工作。
+项目的重构方向、Spring AI 2.1.1 迁移策略、已完成切片和后续验收标准见[产品与架构路线](docs/product-architecture-roadmap.md)。本地运行所需的软件、配置和启动检查见[本地运行准备清单](docs/local-development-prerequisites.md)。当前已实现手动、带来源的周期回顾；目标实验、长期记忆确认和量化评测仍是后续工作。
 [![Star History Chart](https://api.star-history.com/svg?repos=El-12stu/RelaMind&type=Date)](https://star-history.com/#El-12stu/RelaMind&type=Date)
 
 ## 📸 效果展示

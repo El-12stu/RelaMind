@@ -4,6 +4,7 @@ import io.el12stu.RelaMind.advisor.MyLoggerAdvisor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 
@@ -14,8 +15,11 @@ import org.springframework.stereotype.Component;
 @Scope("prototype")
 public class Manus extends ToolCallAgent {
 
-    public Manus(ToolCallback[] allTools, ChatModel dashscopeChatModel) {
-        super(allTools, dashscopeChatModel);
+    public Manus(
+            ToolCallback[] allTools,
+            ChatModel chatModel,
+            @Value("${spring.ai.openai.base-url:}") String openAiBaseUrl) {
+        super(allTools, chatModel, openAiBaseUrl);
         this.setName("Manus");
 
         // ✅ 精简的系统提示词（每次think都会发送，需要尽量简短）
@@ -52,7 +56,7 @@ public class Manus extends ToolCallAgent {
         this.setMaxSteps(10);
 
         // 初始化 AI 对话客户端
-        ChatClient.Builder builder = ChatClient.builder(dashscopeChatModel)
+        ChatClient.Builder builder = ChatClient.builder(chatModel)
                 .defaultAdvisors(new MyLoggerAdvisor());
 
         // 注意：不在这里设置 defaultToolCallbacks，避免与 ToolCallAgent.think() 中的 toolCallbacks 重复注册

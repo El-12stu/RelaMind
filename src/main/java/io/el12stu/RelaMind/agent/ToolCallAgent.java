@@ -2,11 +2,11 @@ package io.el12stu.RelaMind.agent;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
-import com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions;
 import io.el12stu.RelaMind.agent.model.AgentState;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -17,6 +17,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingManager;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.model.tool.ToolExecutionResult;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.resolution.StaticToolCallbackResolver;
@@ -24,6 +25,7 @@ import org.springframework.ai.tool.resolution.StaticToolCallbackResolver;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -51,6 +53,10 @@ public class ToolCallAgent extends ReActAgent {
     private final ChatModel chatModel;
 
     public ToolCallAgent(ToolCallback[] availableTools, ChatModel chatModel) {
+        this(availableTools, chatModel, "");
+    }
+
+    public ToolCallAgent(ToolCallback[] availableTools, ChatModel chatModel, String openAiBaseUrl) {
         super();
         this.availableTools = availableTools;
         this.chatModel = chatModel;
@@ -58,9 +64,22 @@ public class ToolCallAgent extends ReActAgent {
                 .toolCallbackResolver(new StaticToolCallbackResolver(Arrays.asList(availableTools)))
                 .maxTotalToolCalls(20)
                 .build();
-        this.chatOptions = DashScopeChatOptions.builder()
-                .toolCallbacks(availableTools)
-                .build();
+        ChatOptions modelOptions = chatModel.getDefaultOptions();
+        if (modelOptions instanceof OpenAiChatOptions openAiOptions) {
+            var builder = openAiOptions.mutate().toolCallbacks(availableTools);
+            if (openAiBaseUrl != null && openAiBaseUrl.toLowerCase().contains("deepseek.com")) {
+                builder.extraBody(Map.of("thinking", Map.of("type", "disabled")));
+            }
+            this.chatOptions = builder.build();
+        } else if (modelOptions instanceof ToolCallingChatOptions toolCallingOptions) {
+            this.chatOptions = toolCallingOptions.mutate()
+                    .toolCallbacks(availableTools)
+                    .build();
+        } else {
+            this.chatOptions = ToolCallingChatOptions.builder()
+                    .toolCallbacks(availableTools)
+                    .build();
+        }
     }
 
     /**

@@ -9,14 +9,17 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.metadata.ToolMetadata;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -63,5 +66,18 @@ class ToolCallAgentTest {
         ToolCallingChatOptions options =
                 (ToolCallingChatOptions) promptCaptor.getValue().getOptions();
         assertSame(callback, options.getToolCallbacks().getFirst());
+    }
+
+    @Test
+    void disablesDeepSeekThinkingForManualToolCallingLoop() {
+        ChatModel chatModel = mock(ChatModel.class);
+        when(chatModel.getDefaultOptions()).thenReturn(
+                OpenAiChatOptions.builder().model("deepseek-flash").build());
+
+        ToolCallAgent agent = new ToolCallAgent(
+                new ToolCallback[0], chatModel, "https://api.deepseek.com");
+
+        OpenAiChatOptions options = (OpenAiChatOptions) agent.getChatOptions();
+        assertEquals(Map.of("thinking", Map.of("type", "disabled")), options.getExtraBody());
     }
 }
