@@ -81,7 +81,7 @@ sh ./mvnw spring-boot:run -Dspring-boot.run.profiles=deepseek
 在仓库根目录启动后端（使用本地 DeepSeek profile）：
 
 ```bash
-./mvnw spring-boot:run -Dspring-boot.run.profiles=deepseek
+sh ./mvnw spring-boot:run -Dspring-boot.run.profiles=deepseek
 ```
 
 另开终端启动前端：

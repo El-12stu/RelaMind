@@ -8,17 +8,18 @@
 
 </div>
 
-RelaMind 是一个基于 Spring AI 的个人日记与反思助手原型。它提供聊天、个人日记 CRUD、按时间范围生成的来源可核对回顾，以及一个可选的 ReAct 任务助手。当前适合单用户本地试用和技术验证；它还没有登录认证，`RELAMIND_SESSION_OWNER_ID` 只是单用户部署命名空间，不能保护公开的多用户服务。
+RelaMind 是一个基于 Spring AI 的个人日记与反思助手原型。它提供聊天、个人日记 CRUD、按时间范围生成的来源可核对回顾，以及一个使用 Spring AI 多轮 Tool Calling 的任务助手。当前适合单用户本地试用和技术验证；它还没有登录认证，`RELAMIND_SESSION_OWNER_ID` 只是单用户部署命名空间，不能保护公开的多用户服务。
 
 项目的重构方向、Spring AI 2.1.1 迁移策略、已完成切片和后续验收标准见[产品与架构路线](docs/product-architecture-roadmap.md)。本地运行所需的软件、配置和启动检查见[本地运行准备清单](docs/local-development-prerequisites.md)。当前已实现手动、带来源的周期回顾；目标实验、长期记忆确认和量化评测仍是后续工作。
 [![Star History Chart](https://api.star-history.com/svg?repos=El-12stu/RelaMind&type=Date)](https://star-history.com/#El-12stu/RelaMind&type=Date)
 
 ## 🗓️ 最近版本更新
 
-当前 `main` 分支最近两次提交把项目从“旧版页面 + 规则优先路由”推进到了“可验证的日记闭环 + 可选本地意图分类”：
+当前 `main` 分支最近两次提交和最近一次功能提交：
 
-- `d102b84`：重做成长日记页面，加入八种心情选择、标签、编辑/删除、7/30/90 天周期回顾和来源证据展示；意图路由改为可选的 Spring AI `DecisionModel`，低置信度或模型不可用时安全回到普通聊天。
+- `0844af5`：同步 README 与当前产品行为。
 - `92368bc`：补充 Ollama `d1-omni:600m` 的本地安装、代理绕过和启动说明，并明确 Docker Compose 统一编排前端、后端、PostgreSQL、Ollama 与模型卷是下一阶段发布目标。
+- `d102b84`：重做成长日记页面，加入八种心情选择、标签、编辑/删除、7/30/90 天周期回顾和来源证据展示；意图路由改为可选的 Spring AI `DecisionModel`，低置信度或模型不可用时安全回到普通聊天。
 
 本次 README 和截图更新用于把下面的功能说明与当前代码同步；没有把尚未实现的差分隐私、Spark 批处理、认证隔离或 Docker 一键发布写成已完成能力。
 
@@ -66,32 +67,7 @@ RelaMind 是一个基于 Spring AI 的个人日记与反思助手原型。它提
 
 ### Manus 任务助手 🤖
 
-Manus 是 RelaMind 的高级智能体，基于 ReAct（Reasoning and Acting）模式，能够自主规划复杂任务并执行多步骤操作。
-
-#### 任务执行流程展示
-
-**步骤 1：任务分析和规划**
-![Manus 步骤1](docs/screenshots/manus_part1.png)
-*Manus 分析用户需求，制定执行计划，展示思考过程和调用的工具*
-
-**步骤 2：信息收集和处理**
-![Manus 步骤2](docs/screenshots/manus_part2.png)
-*Manus 自动调用搜索、网页抓取等工具收集信息，实时显示执行进度*
-
-**步骤 3：内容生成和文件创建**
-![Manus 步骤3](docs/screenshots/manus_part3.png)
-*Manus 整理信息并生成文件，支持 txt、PDF 等多种格式，提供下载链接*
-
-**步骤 4：任务完成和结果展示**
-![Manus 步骤4](docs/screenshots/manus_part4.png)
-*任务完成后，Manus 展示最终结果和生成的文件，用户可直接下载*
-
-**核心特性**：
-- **流式输出**：每执行完一步立即显示，实时反馈任务进度
-- **思考过程可视化**：清晰展示 AI 的思考内容和决策过程
-- **工具调用透明化**：显示调用的工具名称，隐藏技术细节
-- **文件自动生成**：支持生成 txt、PDF 等格式文件，并提供下载链接
-- **多步骤协作**：自动协调多个工具完成复杂任务
+Manus 使用 Spring AI `ChatClient` 与 `ToolCallingAdvisor` 自动完成模型和工具之间的多轮调用。页面通过 SSE 显示工具开始/完成状态和最终回答，不向浏览器发送模型隐藏推理、工具参数或工具结果。当前每次请求独立运行，任务尚不能在断线后恢复，也没有登录认证或工具审批。
 
 ### 敏感词检测 🛡️
 
@@ -151,11 +127,10 @@ RelaMind 的目标是帮助用户通过记录和回顾生活来理解自己。�
 ### 3. Manus 任务助手 🤖
 
 **功能特点**：
-- **自主规划**：基于 ReAct（Reasoning and Acting）模式，自主推理和行动
+- **多轮工具调用**：由 Spring AI `ToolCallingAdvisor` 管理模型与工具的往返
 - **多工具协作**：自动调用多个工具完成复杂任务（搜索、抓取、文件生成等）
-- **多步骤执行**：支持复杂的多步骤任务规划，最多支持 10 步
-- **流式输出**：每执行完一步立即显示，实时反馈任务进度
-- **思考可视化**：清晰展示 AI 的思考过程和决策逻辑
+- **进度事件**：通过 SSE 显示工具调用状态和任务完成结果
+- **调用上限**：单次任务最多执行 20 次工具调用
 - **文件生成**：自动生成 txt、PDF 等格式文件，并提供下载链接
 - **工具调用透明化**：显示调用的工具名称，隐藏技术细节
 
@@ -166,10 +141,9 @@ RelaMind 的目标是帮助用户通过记录和回顾生活来理解自己。�
 - 复杂的信息处理（如"帮我分析某个主题，生成报告"）
 
 **执行流程**：
-1. **思考阶段**：分析用户需求，制定执行计划
-2. **行动阶段**：调用相应工具（搜索、抓取、文件操作等）
-3. **迭代执行**：根据结果继续思考，执行下一步
-4. **任务完成**：生成最终结果和文件，提供下载链接
+1. 根据请求选择需要的已注册工具。
+2. Spring AI 执行工具并把结果交回模型，继续多轮调用，直到模型给出最终回答或达到调用上限。
+3. SSE 推送工具状态和最终回答。
 
 ### 4. 智能意图识别 🧠
 
@@ -261,9 +235,8 @@ RelaMind/
 ├── src/main/java/io/el12stu/RelaMind/
 │   ├── app/                    # 核心应用逻辑
 │   │   └── RelaMindApp.java    # 智能路由、RAG、工具调用
-│   ├── agent/                  # AI 智能体
-│   │   ├── Manus.java          # 自主规划智能体
-│   │   └── ReActAgent.java     # ReAct 模式智能体
+│   ├── agent/
+│   │   └── Manus.java          # 使用 Spring AI ToolCallingAdvisor 的任务助手
 │   ├── advisor/                # Spring AI Advisor
 │   │   ├── SensitiveWordAdvisor.java
 │   │   └── ...
@@ -311,14 +284,14 @@ RelaMind/
 4. 用小型脱敏评测集验证意图路由、检索命中率和回答是否有日记证据；在此之前不宣称“准确率持续优化”。
 5. 对网页抓取、下载、文件写入和 MCP 工具增加目标地址校验、超时/大小上限及按动作区分的审批；默认工具集合不包含终端执行。
 
-当前 Session API 已接入主聊天路径，工具调用 Agent 也改为通过 Spring AI 的 `ChatModel` 和 `ToolCallingManager` 执行。离线测试覆盖 H2 日记 CRUD、RAG owner 过滤和回顾来源校验。DashScope 真实请求、PostgreSQL 部署行为和旧 Cassandra 数据导出后的导入尚未完成验证。
+当前 Session API 已接入主聊天路径；Manus 使用 Spring AI `ChatClient` 和 `ToolCallingAdvisor` 运行最多 20 次工具调用，并通过 SSE 发送工具状态与最终回答。任务状态仍只在请求内存中，审批、断线恢复和真实用户认证尚未实现。离线测试覆盖 H2 日记 CRUD、RAG owner 过滤、回顾来源校验和 Manus 多轮工具循环。DashScope 真实请求、PostgreSQL 部署行为和旧 Cassandra 数据导出后的导入尚未完成验证。
 
 ## 🚀 快速开始
 
 ### 环境要求
 
 - JDK 21+
-- Maven 3.9+（也可以直接使用仓库中的 `./mvnw`）
+- Maven 3.9+（仓库中的 Maven Wrapper 可用 `sh ./mvnw` 调用）
 - Node.js 16+ 和 npm 7+
 - 聊天模型 API Key；本地已验证的 DeepSeek 配置见[本地运行准备清单](docs/local-development-prerequisites.md)
 - Ollama 0.40+ 和 `d1-omni:600m`（仅在启用本地意图分类时需要）
@@ -338,7 +311,7 @@ RelaMind/
 # 后端（使用本地 DeepSeek profile；密钥从未跟踪的本地配置或环境变量读取）
 JAVA_TOOL_OPTIONS='-Dhttp.nonProxyHosts=localhost|127.*|[::1] -Dhttps.nonProxyHosts=localhost|127.*|[::1] -DsocksNonProxyHosts=localhost|127.*|[::1]' \
 SPRING_AI_MODEL_DECISION=ollama \
-./mvnw spring-boot:run -Dspring-boot.run.profiles=deepseek
+sh ./mvnw spring-boot:run -Dspring-boot.run.profiles=deepseek
 
 # 另开终端启动前端
 cd ai-agent-frontend
@@ -458,39 +431,15 @@ AI：[自动调用搜索工具] 根据搜索结果，今天天气晴朗，温度
 
 ### Manus 任务助手示例
 
-**示例 1：生成学习建议文档**
+用户可以提出需要多次检索或文件生成的请求，例如：
+
 ```
 用户：我想学习健身，给我一些建议，以txt文件格式返回。
 
-Manus 执行流程：
-━━━ 步骤 1 ━━━
-💭 思考：用户希望学习健身并获得一些建议，最终以txt格式返回。需要先收集关于学习健身的有效建议，然后生成txt文件。
-🔧 调用的工具：searchWeb
-
-━━━ 步骤 2 ━━━
-💭 思考：已获取搜索结果，需要抓取相关网页内容获取详细信息。
-🔧 调用的工具：scrapeWebPage
-
-━━━ 步骤 3 ━━━
-💭 思考：已收集足够信息，现在需要整理并生成txt文件。
-🔧 调用的工具：writeFile
-
-━━━ 步骤 4 ━━━
-💭 思考：文件已成功生成，任务完成。
-✅ 任务完成，调用的工具：doTerminate
-
-📁 生成的文件：
-1. 健身建议.txt [点击下载]
-```
-
-**示例 2：生成 PDF 报告**
-```
 用户：帮我搜索今天的新闻，整理成PDF格式返回。
-
-Manus 执行流程：
-1. 搜索新闻 → 2. 抓取网页内容 → 3. 整理信息 → 4. 生成PDF → 5. 任务完成
-📁 生成的文件：今日新闻.pdf [点击下载]
 ```
+
+页面会显示已调用的工具、工具完成状态和最终回答。工具执行细节由服务端处理；当前任务仍绑定到本次 SSE 请求。
 
 ### 敏感词检测示例
 
@@ -507,7 +456,7 @@ Manus 执行流程：
 ## 🎨 产品特色
 
 1. **Spring AI 主线**：使用 ChatClient、Advisor、RAG 和 Tool Calling 组合应用能力
-2. **可运行原型**：包含聊天、日记写入和 ReAct 工具调用的基础路径
+2. **可运行原型**：包含聊天、日记写入和 Spring AI 多轮 Tool Calling 的基础路径
 3. **明确产品边界**：真实用户使用前，优先补齐认证主体隔离、派生索引对账和评测
 
 ## 🔄 功能流程
@@ -539,7 +488,7 @@ Manus 执行流程：
 
 ## 🧪 测试
 
-默认运行 `bash ./mvnw test` 执行不依赖真实模型、外部数据库或第三方 API 的测试；Session repository 使用测试内 H2。需要 DashScope、PostgreSQL 或联网搜索等外部服务的集成测试使用 `external` 标签，配置好相应环境后可运行 `bash ./mvnw -Pexternal-tests test`。旧 Cassandra 会话数据的导出边界见 [`docs/cassandra-session-migration.md`](docs/cassandra-session-migration.md)。
+默认运行 `sh ./mvnw test` 执行不依赖真实模型、外部数据库或第三方 API 的测试；Session repository 使用测试内 H2。需要 DashScope、PostgreSQL 或联网搜索等外部服务的集成测试使用 `external` 标签，配置好相应环境后可运行 `sh ./mvnw -Pexternal-tests test`。旧 Cassandra 会话数据的导出边界见 [`docs/cassandra-session-migration.md`](docs/cassandra-session-migration.md)。
 
 
 ## 📄 许可证

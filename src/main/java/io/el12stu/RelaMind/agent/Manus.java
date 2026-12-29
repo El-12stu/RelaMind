@@ -1,68 +1,242 @@
 package io.el12stu.RelaMind.agent;
 
 import io.el12stu.RelaMind.advisor.MyLoggerAdvisor;
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
+import org.springframework.ai.chat.client.advisor.observation.DefaultAdvisorObservationConvention;
+import org.springframework.ai.chat.client.observation.DefaultChatClientObservationConvention;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.model.tool.ToolCallingManager;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.ai.tool.metadata.ToolMetadata;
+import org.springframework.ai.tool.resolution.StaticToolCallbackResolver;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Scope;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * AI 超级智能体（设置为原型，确保每次注入都是一个新的、干净的实例）
+ * Complex-task assistant backed by Spring AI's multi-turn tool-calling advisor.
  */
 @Component
 @Scope("prototype")
-public class Manus extends ToolCallAgent {
+public class Manus {
+
+    private static final int MAX_TOOL_CALLS = 20;
+
+    private static final String SYSTEM_PROMPT = """
+            You are RelaMind's task assistant. Complete the user's request efficiently.
+            Use the provided tools only when they are needed. After the requested work is
+            complete, give a concise final answer. Do not expose hidden reasoning.
+            """;
+
+    private final ChatClient chatClient;
+    private final AtomicInteger stepCounter = new AtomicInteger();
+    private final AtomicReference<ProgressSink> progressSink = new AtomicReference<>();
+    private final CopyOnWriteArrayList<String> executedTools = new CopyOnWriteArrayList<>();
 
     public Manus(
             ToolCallback[] allTools,
             ChatModel chatModel,
             @Value("${spring.ai.openai.base-url:}") String openAiBaseUrl) {
-        super(allTools, chatModel, openAiBaseUrl);
-        this.setName("Manus");
+        ToolCallback[] observedTools = Arrays.stream(allTools)
+                .map(callback -> new ObservedToolCallback(
+                        callback, progressSink, stepCounter, executedTools))
+                .toArray(ToolCallback[]::new);
 
-        // ✅ 精简的系统提示词（每次think都会发送，需要尽量简短）
-        String SYSTEM_PROMPT = """
-                You are Manus, a task-oriented AI assistant. Complete tasks efficiently, then STOP.
-                
-                CRITICAL: doTerminate() is your ONLY way to end tasks. Call it when:
-                - All task parts completed + output generated in requested format, OR
-                - Unable to proceed further
-                
-                Output format: Match user's request (PDF→generatePDF, file→writeFile, text→writeFile)
-                Efficiency: Search before scrape, read before write, collect all info before generating output.
-                Download only resources needed for final output.
-                
-                Before doTerminate: Verify task understood + info collected + output generated + all parts done.
-                """;
+        ToolCallingManager toolCallingManager = ToolCallingManager.builder()
+                .toolCallbackResolver(new StaticToolCallbackResolver(Arrays.asList(observedTools)))
+                .maxTotalToolCalls(MAX_TOOL_CALLS)
+                .build();
 
-        this.setSystemPrompt(SYSTEM_PROMPT);
-
-        // ✅ 精简的下一步提示词（每次think都会发送，需要尽量简短）
-        String NEXT_STEP_PROMPT = """
-                Decide next action:
-                1. Review conversation history - what's done? what's missing? what format needed?
-                2. Choose the SINGLE most important next task and appropriate tool
-                3. If complete: generate output in requested format → call doTerminate()
-                   If stuck: generate partial output → call doTerminate()
-                   Otherwise: use appropriate tool
-                4. Don't repeat calls, combine info before output, match user's format.
-                """;
-
-        this.setNextStepPrompt(NEXT_STEP_PROMPT);
-
-        // 增加步数以应对复杂任务
-        this.setMaxSteps(10);
-
-        // 初始化 AI 对话客户端
-        ChatClient.Builder builder = ChatClient.builder(chatModel)
+        ChatClient.Builder builder = ChatClient.builder(
+                        chatModel,
+                        ObservationRegistry.NOOP,
+                        new DefaultChatClientObservationConvention(),
+                        new DefaultAdvisorObservationConvention(),
+                        ToolCallingAdvisor.builder().toolCallingManager(toolCallingManager))
+                .defaultToolCallbacks(observedTools)
                 .defaultAdvisors(new MyLoggerAdvisor());
 
-        // 注意：不在这里设置 defaultToolCallbacks，避免与 ToolCallAgent.think() 中的 toolCallbacks 重复注册
-        // 工具会在每次 think() 调用时通过 toolCallbacks(availableTools) 注册
+        if (chatModel.getDefaultOptions() instanceof OpenAiChatOptions openAiOptions) {
+            var optionsBuilder = openAiOptions.mutate();
+            if (openAiBaseUrl != null
+                    && openAiBaseUrl.toLowerCase().contains("deepseek.com")) {
+                optionsBuilder.extraBody(Map.of("thinking", Map.of("type", "disabled")));
+            }
+            builder.defaultOptions(optionsBuilder);
+        }
 
-        ChatClient chatClient = builder.build();
-        this.setChatClient(chatClient);
+        this.chatClient = builder.build();
+    }
+
+    /**
+     * Runs a task synchronously. The ChatClient's ToolCallingAdvisor owns the
+     * complete model/tool/model loop.
+     */
+    public String run(String userPrompt) {
+        requirePrompt(userPrompt);
+        resetRunState();
+        String answer = chatClient.prompt()
+                .system(SYSTEM_PROMPT)
+                .user(userPrompt)
+                .call()
+                .content();
+        return answer == null ? "" : answer;
+    }
+
+    /**
+     * Streams tool progress and the final answer as the existing JSON SSE shape.
+     * Tool arguments and model reasoning are never sent to the browser.
+     */
+    public SseEmitter runStream(String userPrompt) {
+        SseEmitter emitter = new SseEmitter(300_000L);
+        if (!StringUtils.hasText(userPrompt)) {
+            send(emitter, Map.of(
+                    "step", 0,
+                    "action", "执行错误",
+                    "error", "消息不能为空"));
+            emitter.complete();
+            return emitter;
+        }
+
+        resetRunState();
+        progressSink.set(payload -> send(emitter, payload));
+
+        Thread.startVirtualThread(() -> {
+            try {
+                send(emitter, Map.of("step", 0, "action", "开始任务"));
+                String answer = run(userPrompt);
+                Map<String, Object> completed = new LinkedHashMap<>();
+                completed.put("step", stepCounter.get() + 1);
+                completed.put("action", "任务完成");
+                completed.put("tools", List.copyOf(executedTools));
+                completed.put("answer", answer);
+                send(emitter, completed);
+                send(emitter, "[DONE]");
+                emitter.complete();
+            } catch (Exception e) {
+                Map<String, Object> failed = new LinkedHashMap<>();
+                failed.put("step", stepCounter.get());
+                failed.put("action", "执行错误");
+                failed.put("error", "任务执行失败，请稍后重试。");
+                send(emitter, failed);
+                send(emitter, "[DONE]");
+                emitter.complete();
+            } finally {
+                progressSink.set(null);
+            }
+        });
+
+        emitter.onTimeout(() -> progressSink.set(null));
+        emitter.onCompletion(() -> progressSink.set(null));
+        return emitter;
+    }
+
+    private void requirePrompt(String userPrompt) {
+        if (!StringUtils.hasText(userPrompt)) {
+            throw new IllegalArgumentException("消息不能为空");
+        }
+    }
+
+    private void resetRunState() {
+        stepCounter.set(0);
+        executedTools.clear();
+    }
+
+    private static void send(SseEmitter emitter, Object payload) {
+        try {
+            emitter.send(SseEmitter.event().data(payload));
+        } catch (IOException | IllegalStateException ignored) {
+            // A disconnected browser must not expose tool arguments or model output in logs.
+        }
+    }
+
+    @FunctionalInterface
+    private interface ProgressSink {
+        void accept(Map<String, Object> event);
+    }
+
+    private static final class ObservedToolCallback implements ToolCallback {
+
+        private final ToolCallback delegate;
+        private final AtomicReference<ProgressSink> progressSink;
+        private final AtomicInteger stepCounter;
+        private final List<String> executedTools;
+
+        private ObservedToolCallback(
+                ToolCallback delegate,
+                AtomicReference<ProgressSink> progressSink,
+                AtomicInteger stepCounter,
+                List<String> executedTools) {
+            this.delegate = delegate;
+            this.progressSink = progressSink;
+            this.stepCounter = stepCounter;
+            this.executedTools = executedTools;
+        }
+
+        @Override
+        public ToolDefinition getToolDefinition() {
+            return delegate.getToolDefinition();
+        }
+
+        @Override
+        public ToolMetadata getToolMetadata() {
+            return delegate.getToolMetadata();
+        }
+
+        @Override
+        public String call(String input) {
+            return execute(input, null);
+        }
+
+        @Override
+        public String call(String input, @Nullable ToolContext toolContext) {
+            return execute(input, toolContext);
+        }
+
+        private String execute(String input, @Nullable ToolContext toolContext) {
+            String toolName = delegate.getToolDefinition().name();
+            int step = stepCounter.incrementAndGet();
+            executedTools.add(toolName);
+            publish(step, "调用工具", toolName);
+            try {
+                String result = toolContext == null
+                        ? delegate.call(input)
+                        : delegate.call(input, toolContext);
+                publish(step, "工具执行完成", toolName);
+                return result;
+            } catch (RuntimeException e) {
+                publish(step, "工具执行失败", toolName);
+                throw e;
+            }
+        }
+
+        private void publish(int step, String action, String toolName) {
+            ProgressSink sink = progressSink.get();
+            if (sink == null) {
+                return;
+            }
+            Map<String, Object> event = new LinkedHashMap<>();
+            event.put("step", step);
+            event.put("action", action);
+            event.put("tools", List.of(toolName));
+            sink.accept(event);
+        }
     }
 }

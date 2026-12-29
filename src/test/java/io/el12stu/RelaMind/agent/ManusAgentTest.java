@@ -2,13 +2,11 @@ package io.el12stu.RelaMind.agent;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -17,22 +15,22 @@ import org.springframework.ai.tool.metadata.ToolMetadata;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class ToolCallAgentTest {
+class ManusAgentTest {
 
     @Test
-    void executesModelRequestedToolThroughSpringAiToolCallingManager() {
+    void delegatesMultiTurnToolLoopToSpringAiToolCallingAdvisor() {
         ToolCallback callback = mock(ToolCallback.class);
         ToolDefinition definition = ToolDefinition.builder()
                 .name("safeTool")
@@ -44,40 +42,55 @@ class ToolCallAgentTest {
         when(callback.call(anyString(), any(ToolContext.class))).thenReturn("{\"ok\":true}");
 
         ChatModel chatModel = mock(ChatModel.class);
+        OpenAiChatOptions modelOptions = OpenAiChatOptions.builder()
+                .model("test-model")
+                .build();
+        when(chatModel.getDefaultOptions()).thenReturn(modelOptions);
+        when(chatModel.getOptions()).thenReturn(OpenAiChatOptions.builder()
+                .model("test-model")
+                .build());
         AssistantMessage toolRequest = AssistantMessage.builder()
                 .content("")
                 .toolCalls(List.of(new AssistantMessage.ToolCall(
                         "call-1", "function", "safeTool", "{}")))
                 .build();
-        doReturn(new ChatResponse(List.of(new Generation(toolRequest))))
-                .when(chatModel).call(any(Prompt.class));
+        AssistantMessage finalAnswer = AssistantMessage.builder()
+                .content("The task is complete.")
+                .build();
+        doReturn(
+                new ChatResponse(List.of(new Generation(toolRequest))),
+                new ChatResponse(List.of(new Generation(finalAnswer))))
+                .when(chatModel)
+                .call(any(Prompt.class));
 
-        ToolCallAgent agent = new ToolCallAgent(new ToolCallback[]{callback}, chatModel);
-        agent.setSystemPrompt("Use only the provided tool.");
-        agent.setMessageList(new java.util.ArrayList<>(List.of(new UserMessage("run the test tool"))));
+        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, "");
 
-        assertTrue(agent.think());
-        String result = agent.act();
+        assertEquals("The task is complete.", manus.run("Use the test tool."));
 
-        assertTrue(result.contains("safeTool"));
         verify(callback).call(eq("{}"), any(ToolContext.class));
-        var promptCaptor = forClass(Prompt.class);
-        verify(chatModel).call(promptCaptor.capture());
-        ToolCallingChatOptions options =
-                (ToolCallingChatOptions) promptCaptor.getValue().getOptions();
-        assertSame(callback, options.getToolCallbacks().getFirst());
+        verify(chatModel, times(2)).call(any(Prompt.class));
     }
 
     @Test
-    void disablesDeepSeekThinkingForManualToolCallingLoop() {
+    void disablesDeepSeekThinkingForToolCallingRequests() {
         ChatModel chatModel = mock(ChatModel.class);
-        when(chatModel.getDefaultOptions()).thenReturn(
-                OpenAiChatOptions.builder().model("deepseek-flash").build());
+        OpenAiChatOptions modelOptions = OpenAiChatOptions.builder()
+                .model("deepseek-flash")
+                .build();
+        when(chatModel.getDefaultOptions()).thenReturn(modelOptions);
+        when(chatModel.getOptions()).thenReturn(modelOptions);
+        doReturn(new ChatResponse(List.of(new Generation(
+                AssistantMessage.builder().content("Done.").build()))))
+                .when(chatModel)
+                .call(any(Prompt.class));
 
-        ToolCallAgent agent = new ToolCallAgent(
-                new ToolCallback[0], chatModel, "https://api.deepseek.com");
+        Manus manus = new Manus(new ToolCallback[0], chatModel, "https://api.deepseek.com");
 
-        OpenAiChatOptions options = (OpenAiChatOptions) agent.getChatOptions();
+        assertTrue(manus.run("Complete the request.").contains("Done."));
+
+        var promptCaptor = forClass(Prompt.class);
+        verify(chatModel).call(promptCaptor.capture());
+        OpenAiChatOptions options = (OpenAiChatOptions) promptCaptor.getValue().getOptions();
         assertEquals(Map.of("thinking", Map.of("type", "disabled")), options.getExtraBody());
     }
 }
