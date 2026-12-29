@@ -13,6 +13,15 @@ RelaMind 是一个基于 Spring AI 的个人日记与反思助手原型。它提
 项目的重构方向、Spring AI 2.1.1 迁移策略、已完成切片和后续验收标准见[产品与架构路线](docs/product-architecture-roadmap.md)。本地运行所需的软件、配置和启动检查见[本地运行准备清单](docs/local-development-prerequisites.md)。当前已实现手动、带来源的周期回顾；目标实验、长期记忆确认和量化评测仍是后续工作。
 [![Star History Chart](https://api.star-history.com/svg?repos=El-12stu/RelaMind&type=Date)](https://star-history.com/#El-12stu/RelaMind&type=Date)
 
+## 🗓️ 最近版本更新
+
+当前 `main` 分支最近两次提交把项目从“旧版页面 + 规则优先路由”推进到了“可验证的日记闭环 + 可选本地意图分类”：
+
+- `d102b84`：重做成长日记页面，加入八种心情选择、标签、编辑/删除、7/30/90 天周期回顾和来源证据展示；意图路由改为可选的 Spring AI `DecisionModel`，低置信度或模型不可用时安全回到普通聊天。
+- `92368bc`：补充 Ollama `d1-omni:600m` 的本地安装、代理绕过和启动说明，并明确 Docker Compose 统一编排前端、后端、PostgreSQL、Ollama 与模型卷是下一阶段发布目标。
+
+本次 README 和截图更新用于把下面的功能说明与当前代码同步；没有把尚未实现的差分隐私、Spark 批处理、认证隔离或 Docker 一键发布写成已完成能力。
+
 ## 📸 效果展示
 
 ### 主页
@@ -53,7 +62,7 @@ RelaMind 是一个基于 Spring AI 的个人日记与反思助手原型。它提
 
 ### 成长日记
 ![成长日记](docs/screenshots/diary.png)
-*成长日记支持心情、标签、持久化记录和按来源核对的周期回顾*
+*当前页面提供带动画背景的心情选择、标签、长文本记录、编辑/删除，以及 7/30/90 天带来源证据的周期回顾*
 
 ### Manus 任务助手 🤖
 
@@ -165,9 +174,10 @@ RelaMind 的目标是帮助用户通过记录和回顾生活来理解自己。�
 ### 4. 智能意图识别 🧠
 
 **技术特点**：
-- **可选 LLM 分类路径**：代码包含结构化输出分类，但默认配置仍使用规则分类
-- **规则匹配**：快速规则匹配（默认），可切换为 LLM 分类
-- **当前边界**：默认启用规则分类；低置信度提示并未实现成真正的确认交互，也没有线上准确率评估
+- **可选本地分类器**：使用 Spring AI `DecisionModel` 把请求分为 `NORMAL_CHAT`、`RAG_QUERY`、`TOOL_CALL`
+- **当前默认行为**：仓库默认关闭 `DecisionModel`；设置 `SPRING_AI_MODEL_DECISION=ollama` 后使用本地 Ollama `d1-omni:600m`
+- **安全回退**：模型不可用、返回未知结果或低于路由阈值时回到普通聊天，不用正则表达式抢占用户输入
+- **独立模型职责**：意图分类器只负责路由，主对话仍使用当前聊天模型；中文误路由评测集仍待补齐
 
 ### 5. 敏感词检测 🛡️
 
@@ -256,7 +266,6 @@ RelaMind/
 │   │   └── ReActAgent.java     # ReAct 模式智能体
 │   ├── advisor/                # Spring AI Advisor
 │   │   ├── SensitiveWordAdvisor.java
-│   │   ├── IntentDetectionService.java
 │   │   └── ...
 │   ├── chatmemory/             # 会话边界与 owner 命名空间
 │   │   └── SessionChatContext.java
@@ -294,7 +303,7 @@ RelaMind/
 
 ## 当前状态与下一步
 
-这个仓库把几个 AI 能力放在一个单用户原型里，还不具备多用户生产环境所需的认证边界。主聊天现在通过 POST JSON 和结构化 SSE 事件工作，浏览器断开时可以取消响应流。已完成的核心闭环包括关系型日记 CRUD、owner-scoped RAG 和有来源 ID 的周期回顾。后续优先级如下：
+这个仓库把几个 AI 能力放在一个单用户原型里，还不具备多用户生产环境所需的认证边界。主聊天现在通过 POST JSON 和结构化 SSE 事件工作，浏览器断开时可以取消响应流。已完成的核心闭环包括关系型日记 CRUD、owner-scoped RAG 和有来源 ID 的周期回顾。当前本地意图路由已经可以接入 Ollama 小模型，但这仍是可选实验能力，默认配置不会依赖它。后续优先级如下：
 
 1. 建立认证身份，并从服务端身份解析用户；Session 当前用配置的单用户 `RELAMIND_SESSION_OWNER_ID` 隔离会话命名空间，这不是认证或真实多用户隔离。
 2. 为日记、Session 和向量索引实现真正的认证主体隔离，并对删除后的派生数据建立可重试对账。
@@ -309,116 +318,57 @@ RelaMind/
 ### 环境要求
 
 - JDK 21+
-- Maven 3.6+
-- DashScope API Key（模型聊天、日记回顾和内存向量索引初始化所需）
-- PostgreSQL（Compose 部署日记和 Session；本地开发默认使用持久化 H2）
+- Maven 3.9+（也可以直接使用仓库中的 `./mvnw`）
+- Node.js 16+ 和 npm 7+
+- 聊天模型 API Key；本地已验证的 DeepSeek 配置见[本地运行准备清单](docs/local-development-prerequisites.md)
+- Ollama 0.40+ 和 `d1-omni:600m`（仅在启用本地意图分类时需要）
+- PostgreSQL 仅用于 Compose 场景；本地开发默认使用持久化 H2
 
 ### 配置说明
 
-1. 配置 AI 大模型 API Key（在 `application.yml` 中）
-2. 本地默认使用 H2；Compose 部署通过环境变量连接 PostgreSQL
-3. 配置向量数据库（PgVector）
+1. 不要把真实密钥提交到仓库。推荐在本地 profile 或环境变量中配置聊天模型密钥。
+2. 本地默认使用 H2；Compose 通过环境变量连接 PostgreSQL。
+3. 默认向量存储是进程内可重建索引；PgVector 配置仍是可选项，不是当前日记 CRUD 的前置条件。
 
 ### 运行项目
 
 #### 方式一：本地开发运行
 
 ```bash
-# 后端
-mvn spring-boot:run
+# 后端（使用本地 DeepSeek profile；密钥从未跟踪的本地配置或环境变量读取）
+JAVA_TOOL_OPTIONS='-Dhttp.nonProxyHosts=localhost|127.*|[::1] -Dhttps.nonProxyHosts=localhost|127.*|[::1] -DsocksNonProxyHosts=localhost|127.*|[::1]' \
+SPRING_AI_MODEL_DECISION=ollama \
+./mvnw spring-boot:run -Dspring-boot.run.profiles=deepseek
 
-# 前端
+# 另开终端启动前端
 cd ai-agent-frontend
-npm install
+npm ci
 npm run dev
 ```
 
-#### 方式二：Docker 部署（推荐）🐳
+打开 `http://localhost:3000`。如果不需要本地意图分类，可以去掉 `SPRING_AI_MODEL_DECISION=ollama`；如果使用 Ollama，请先启动 Ollama 并确认 `ollama list` 中有 `d1-omni:600m`。
 
-**难度评估**：⭐⭐☆☆☆（简单到中等）
+#### 方式二：Docker Compose 基线
 
-Docker 化已经完成，支持两种部署方式：使用预构建镜像（推荐）或本地构建。
+仓库当前的 `docker-compose.yml` 可以编排 PostgreSQL、后端和前端，但使用的是预构建 GHCR 镜像，尚未包含 Ollama 服务、模型初始化和健康检查。它适合验证现有容器基线，不代表最终的一键发布方案。
 
 **前置要求**：
 - 安装 Docker 和 Docker Compose
-- 配置 AI 大模型 API Key
-
----
-
-### 🚀 方式 A：使用预构建镜像（推荐，最简单）
-
-**优点**：无需构建环境，直接拉取使用，快速启动
+- 配置 `DASHSCOPE_API_KEY`
 
 ```bash
-# 1. 克隆仓库
-git clone https://github.com/your-username/RelaMind.git
-cd RelaMind
-
-# 2. 创建配置文件
 cp env.example .env
-
-# 3. 编辑 .env 文件，配置以下内容：
-#    - DASHSCOPE_API_KEY（必填）：你的阿里云 DashScope API Key
-#    - GITHUB_USER（必填）：你的 GitHub 用户名
-#    - GITHUB_REPO（必填）：仓库名（通常是 RelaMind）
-#    - POSTGRES_PASSWORD（可选，建议修改）：数据库密码
-#    - RELAMIND_SESSION_OWNER_ID（可选）：单用户部署的会话命名空间标识，不是登录账号
-
-# 4. 修改 docker-compose.yml 中的镜像地址
-#    将 your-username 替换为你的 GitHub 用户名
-#    例如：ghcr.io/your-username/RelaMind/backend:latest
-
-# 5. 启动所有服务
-docker-compose -f docker-compose.yml up -d
-
-# 6. 查看服务状态
-docker-compose -f docker-compose.yml ps
-
-# 7. 查看日志
-docker-compose -f docker-compose.yml logs -f backend
+docker compose up -d
+docker compose ps
+docker compose logs -f backend
 ```
 
-**访问应用**：
+访问应用：
 - 前端：http://localhost
 - 后端 API：http://localhost:8123/api
 - Swagger 文档：http://localhost:8123/api/swagger-ui.html
 
----
-
-### 🔨 方式 B：本地构建镜像
-
-**优点**：可以自定义构建参数，适合开发调试
-
-```bash
-# 1. 创建 .env 文件（可选，用于配置敏感信息）
-cp env.example .env
-# 编辑 .env 文件，至少配置 DASHSCOPE_API_KEY
-
-# 2. 使用开发配置启动（会自动构建镜像）
-docker-compose up -d --build
-
-# 3. 查看服务状态
-docker-compose ps
-
-# 4. 查看日志
-docker-compose logs -f backend
-```
-
----
-
-### 📋 配置说明
-
-所有配置通过环境变量注入，**镜像中不包含任何敏感信息**。
-
-**必填配置**：
-- `DASHSCOPE_API_KEY`：阿里云 DashScope API Key
-
-**可选配置**（有默认值）：
-- `POSTGRES_USER`：默认 `relamind`
-- `POSTGRES_PASSWORD`：默认 `relamind123`（⚠️ 生产环境建议修改）
-- `RELAMIND_SESSION_OWNER_ID`：默认 `local-owner`；仅用于单用户会话命名空间，不能替代认证
-
-详细配置说明请查看 [CONFIGURATION.md](CONFIGURATION.md)
+详细的模型、代理、数据库和 Docker 约束见 [本地运行准备清单](docs/local-development-prerequisites.md) 与 [CONFIGURATION.md](CONFIGURATION.md)。
 
 ---
 
@@ -426,24 +376,24 @@ docker-compose logs -f backend
 
 ```bash
 # 启动服务
-docker-compose -f docker-compose.yml up -d
+docker compose up -d
 
 # 停止服务
-docker-compose -f docker-compose.yml down
+docker compose down
 
 # 停止并删除数据卷（⚠️ 会删除所有数据）
-docker-compose -f docker-compose.yml down -v
+docker compose down -v
 
 # 查看日志
-docker-compose -f docker-compose.yml logs -f backend
+docker compose logs -f backend
 
 # 重启服务
-docker-compose -f docker-compose.yml restart backend
+docker compose restart backend
 
 # 修改配置后重启
 # 1. 修改 .env 文件
 # 2. 重启服务
-docker-compose -f docker-compose.yml restart backend
+docker compose restart backend
 ```
 
 ---
@@ -452,37 +402,28 @@ docker-compose -f docker-compose.yml restart backend
 
 - `Dockerfile`：后端应用镜像（多阶段构建，优化镜像大小）
 - `ai-agent-frontend/Dockerfile`：前端应用镜像（Nginx 托管）
-- `docker-compose.yml`：开发环境配置（本地构建镜像）
-- `docker-compose.prod.yml`：生产环境配置（使用预构建镜像）
+- `docker-compose.yml`：当前 Compose 基线，使用预构建后端和前端镜像，并编排 PostgreSQL
 - `.dockerignore`：优化构建速度，排除不必要的文件
 
 ---
 
 ### ⚠️ 注意事项
 
-1. **首次使用预构建镜像**：
-   - 需要先修改 `docker-compose.prod.yml` 中的镜像地址
-   - 替换 `your-username` 为你的 GitHub 用户名
-   - 确保镜像已发布到 GitHub Container Registry
-
-2. **端口占用**：
-   - 确保端口 80、8123、5432、9042 未被占用
-
+1. **镜像地址**：`docker-compose.yml` 默认指向 `ghcr.io/${GITHUB_USER}/${GITHUB_REPO}`，需要先确认镜像已经发布且仓库名变量正确。
+2. **端口占用**：确保端口 80、8123、5432 未被占用。
 3. **数据持久化**：
    - 数据存储在 Docker volumes 中
    - 删除容器不会丢失数据
    - 使用 `docker-compose down -v` 会删除所有数据
-
-4. **配置修改**：
-   - 修改 `.env` 文件后，重启服务即可生效
-   - 无需重新构建镜像
+4. **当前发布缺口**：Compose 尚未自动启动 Ollama，也没有模型卷、模型预热或认证层；这些属于下一阶段改造。
 
 ---
 
 ### 📚 更多文档
 
 - [CONFIGURATION.md](CONFIGURATION.md) - 详细配置说明
-- [DEPLOYMENT.md](DEPLOYMENT.md) - 完整部署指南
+- [docs/local-development-prerequisites.md](docs/local-development-prerequisites.md) - 本地运行、Ollama 和 Docker 约束
+- [docs/product-architecture-roadmap.md](docs/product-architecture-roadmap.md) - 产品与架构路线
 
 ## 📝 使用示例
 
@@ -497,7 +438,7 @@ AI：太好了！能分享一下是什么让你心情这么好吗？要不要记
 **历史记录查询（自动使用 RAG）**：
 ```
 用户：我去年这个时候在做什么？
-AI：回答质量取决于向量库配置和检索结果。当前版本未保证用户隔离、完整召回或稳定的日期过滤。
+AI：系统在检测到明确的历史检索请求后才进入 RAG 路径；回答会受到当前向量索引配置和可用日记证据影响。
 ```
 
 **工具调用（自动调用工具）**：
@@ -513,7 +454,7 @@ AI：[自动调用搜索工具] 根据搜索结果，今天天气晴朗，温度
 - 添加标签：工作、思考
 - 输入内容：今天完成了一个重要项目，感觉很有成就感...
 
-保存后，记录会写入当前配置的向量库。默认使用内存向量存储时，服务重启后数据不会可靠保留；当前也没有认证用户之间的隔离保证。
+保存后，记录会先写入 H2/PostgreSQL 中的规范日记表，再尽力更新可重建的向量索引。默认进程内向量索引重启后需要从规范数据重建；当前也没有认证用户之间的隔离保证。
 
 ### Manus 任务助手示例
 
@@ -584,7 +525,7 @@ Manus 执行流程：
 ```
 用户输入
     ↓
-意图识别（规则/LLM）
+意图识别（可选 DecisionModel）
     ↓
 ┌─────────┬──────────┬──────────┐
 │普通聊天  │ RAG查询  │ 工具调用  │
@@ -592,6 +533,8 @@ Manus 执行流程：
     ↓
 智能回复
 ```
+
+默认配置关闭本地分类器；启用 Ollama 后，只有置信度达到对应阈值才会进入 RAG 或工具调用，其他情况回到普通聊天。
 
 
 ## 🧪 测试
