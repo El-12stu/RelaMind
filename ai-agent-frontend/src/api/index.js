@@ -11,39 +11,6 @@ const request = axios.create({
   timeout: 60000
 })
 
-// 封装SSE连接
-export const connectSSE = (url, params, onMessage, onError) => {
-  // 构建带参数的URL
-  const queryString = Object.keys(params)
-    .map(key => `${encodeURIComponent(key)}=${encodeURIComponent(params[key])}`)
-    .join('&')
-  
-  const fullUrl = `${API_BASE_URL}${url}?${queryString}`
-  
-  // 创建EventSource
-  const eventSource = new EventSource(fullUrl)
-  
-  eventSource.onmessage = event => {
-    let data = event.data
-    
-    // 检查是否是特殊标记
-    if (data === '[DONE]') {
-      if (onMessage) onMessage('[DONE]')
-    } else {
-      // 处理普通消息
-      if (onMessage) onMessage(data)
-    }
-  }
-  
-  eventSource.onerror = error => {
-    if (onError) onError(error)
-    eventSource.close()
-  }
-  
-  // 返回eventSource实例，以便后续可以关闭连接
-  return eventSource
-}
-
 const connectPostSSE = (url, payload) => {
   const abortController = new AbortController()
   const stream = {
@@ -125,22 +92,22 @@ const connectPostSSE = (url, payload) => {
  * @param {string} chatId - 会话ID
  * @returns {Object} 可取消的 SSE 连接
  */
-export const chatWithRelaMind = (message, chatId) => {
-  return connectPostSSE('/ai/chat', { message, chatId })
+export const chatWithRelaMind = (message, chatId, mode = 'AUTO') => {
+  return connectPostSSE('/ai/chat', { message, chatId, mode })
 }
 
 /**
- * 高级智能体接口（Manus）
+ * 复杂任务入口
  * 
  * 功能：
  * - 自主规划复杂任务
  * - 多步骤推理和执行
  * 
  * @param {string} message - 用户消息
- * @returns {EventSource} SSE 连接
+ * @returns {Object} 可取消的 SSE 连接
  */
-export const chatWithManus = (message) => {
-  return connectSSE('/ai/manus', { message })
+export const runTask = (message, chatId) => {
+  return connectPostSSE('/ai/chat', { message, chatId, mode: 'TASK' })
 }
 
 /**
@@ -203,13 +170,25 @@ export const getDiaryReview = async (days = 30, question = '') => {
   return response.data
 }
 
+export const generateMemoryVideo = async requestData => {
+  const response = await request.post('/creative/video', requestData, { timeout: 300000 })
+  return response.data
+}
+
+export const getMemoryVideoStatus = async () => {
+  const response = await request.get('/creative/video/status')
+  return response.data
+}
+
 export default {
   chatWithRelaMind,
-  chatWithManus,
+  runTask,
   saveDiary,
   quickSaveDiary,
   listDiaries,
   updateDiary,
   deleteDiary,
-  getDiaryReview
+  getDiaryReview,
+  generateMemoryVideo,
+  getMemoryVideoStatus
 }

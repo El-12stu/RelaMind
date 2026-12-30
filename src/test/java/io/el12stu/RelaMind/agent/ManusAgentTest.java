@@ -72,6 +72,51 @@ class ManusAgentTest {
     }
 
     @Test
+    void streamsSafeToolProgressAndFinalAnswerForPrimaryTaskRoute() {
+        ToolCallback callback = mock(ToolCallback.class);
+        ToolDefinition definition = ToolDefinition.builder()
+                .name("safeTool")
+                .description("A test tool")
+                .inputSchema("{}")
+                .build();
+        when(callback.getToolDefinition()).thenReturn(definition);
+        when(callback.getToolMetadata()).thenReturn(ToolMetadata.builder().build());
+        when(callback.call(anyString(), any(ToolContext.class))).thenReturn("{\"ok\":true}");
+
+        ChatModel chatModel = mock(ChatModel.class);
+        OpenAiChatOptions modelOptions = OpenAiChatOptions.builder()
+                .model("test-model")
+                .build();
+        when(chatModel.getDefaultOptions()).thenReturn(modelOptions);
+        when(chatModel.getOptions()).thenReturn(modelOptions);
+        AssistantMessage toolRequest = AssistantMessage.builder()
+                .content("")
+                .toolCalls(List.of(new AssistantMessage.ToolCall(
+                        "call-1", "function", "safeTool", "{}")))
+                .build();
+        AssistantMessage finalAnswer = AssistantMessage.builder()
+                .content("The task is complete.")
+                .build();
+        doReturn(
+                new ChatResponse(List.of(new Generation(toolRequest))),
+                new ChatResponse(List.of(new Generation(finalAnswer))))
+                .when(chatModel)
+                .call(any(Prompt.class));
+
+        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, "");
+
+        List<String> chunks = manus.runByStream("Use the test tool.")
+                .collectList()
+                .block();
+
+        assertEquals("开始处理这个任务。\n", chunks.getFirst());
+        assertTrue(chunks.stream().anyMatch(chunk -> chunk.contains("正在调用工具「safeTool」")));
+        assertTrue(chunks.stream().anyMatch(chunk -> chunk.contains("工具「safeTool」已完成")));
+        assertTrue(chunks.contains("The task is complete."));
+        assertEquals("[DONE]", chunks.getLast());
+    }
+
+    @Test
     void disablesDeepSeekThinkingForToolCallingRequests() {
         ChatModel chatModel = mock(ChatModel.class);
         OpenAiChatOptions modelOptions = OpenAiChatOptions.builder()

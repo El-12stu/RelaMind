@@ -40,15 +40,14 @@ spring:
         model: gemma3:1b
       decision:
         model: ${RELAMIND_INTENT_MODEL:d1-omni:600m}
-# 临时注释，便于大家开发调试和部署（实际需要启动 MCP 服务）
-#    mcp:
-#      client:
-#        sse:
-#          connections:
-#            server1:
-#              url: http://localhost:8127
-#        stdio:
-#          servers-configuration: classpath:mcp-servers.json
+    mcp:
+      client:
+        enabled: ${RELAMIND_MCP_ENABLED:false}
+        name: relamind
+        type: SYNC
+        request-timeout: ${RELAMIND_MCP_TIMEOUT:20s}
+        toolcallback:
+          enabled: true
 
 # 临时注释，便于大家开发调试和部署（实际需要启动 PgVector 数据库）
 #    vectorstore:
@@ -103,3 +102,12 @@ relamind:
     # Initial conservative gates; calibrate against an explicitly labeled Chinese test set.
     minimum-rag-confidence: ${RELAMIND_INTENT_RAG_CONFIDENCE:0.72}
     minimum-tool-confidence: ${RELAMIND_INTENT_TOOL_CONFIDENCE:0.88}
+  mcp:
+    # Exact MCP tool names to expose to Manus; empty means no external tools are registered.
+    allowed-tools: ${RELAMIND_MCP_ALLOWED_TOOLS:}
+  video:
+    ffmpeg-path: ${RELAMIND_FFMPEG_PATH:ffmpeg}
+    gemini:
+      # Optional server-side credential; memory-video creation is unavailable when empty.
+      api-key: ${GEMINI_API_KEY:}
+      model: ${RELAMIND_VIDEO_MODEL:gemini-omni-1.2-flash}

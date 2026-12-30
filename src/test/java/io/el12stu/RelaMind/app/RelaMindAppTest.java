@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.ai.tool.ToolCallbackProvider;
 
 import java.util.UUID;
 
@@ -106,21 +105,6 @@ class RelaMindAppTest {
     private void testMessage(String message) {
         String chatId = UUID.randomUUID().toString();
         String answer = relaMindApp.doChatWithTools(message, chatId);
-        Assertions.assertNotNull(answer);
-    }
-
-    @Test
-    void doChatWithMcp() {
-
-
-        String chatId = UUID.randomUUID().toString();
-        // 测试地图 MCP
-        String message = "我的另一半居住在上海静安区，请帮我找到 5 公里内合适的约会地点。并告诉我你是否使用了MCP服务查询？";
-        String answer =  relaMindApp.doChatWithMcp(message, chatId);
-        Assertions.assertNotNull(answer);
-        // 测试图片搜索 MCP
-        //String message = "帮我搜索一些哄另一半开心的图片";
-        //String answer =  relaMindApp.doChatWithMcp(message, chatId);
         Assertions.assertNotNull(answer);
     }
 

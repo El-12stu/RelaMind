@@ -1,6 +1,7 @@
 package io.el12stu.RelaMind.controller;
 
 import io.el12stu.RelaMind.agent.Manus;
+import io.el12stu.RelaMind.app.ChatMode;
 import io.el12stu.RelaMind.app.RelaMindApp;
 import jakarta.inject.Provider;
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,7 @@ class AiControllerTest {
 
     @Test
     void emitsTokenAndTerminalEventsForPostChatStream() {
-        when(relaMindApp.smartChatByStream("hello", "chat-1"))
+        when(relaMindApp.smartChatByStream("hello", "chat-1", ChatMode.AUTO))
                 .thenReturn(Flux.just("Hi", "[DONE]"));
 
         List<ServerSentEvent<AiController.ChatStreamEvent>> events =
@@ -44,7 +45,7 @@ class AiControllerTest {
 
     @Test
     void returnsGenericErrorEventWhenModelFails() {
-        when(relaMindApp.smartChatByStream("hello", "chat-1"))
+        when(relaMindApp.smartChatByStream("hello", "chat-1", ChatMode.AUTO))
                 .thenReturn(Flux.error(new IllegalStateException("provider secret")));
 
         List<ServerSentEvent<AiController.ChatStreamEvent>> events =
@@ -70,14 +71,14 @@ class AiControllerTest {
 
     @Test
     void postEndpointSerializesTypedServerSentEvents() throws Exception {
-        when(relaMindApp.smartChatByStream("hello", "chat-1"))
+        when(relaMindApp.smartChatByStream("hello", "chat-1", ChatMode.DIARY_REVIEW))
                 .thenReturn(Flux.just("Hi", "[DONE]"));
 
         var mockMvc = standaloneSetup(controller).build();
         MvcResult pending = mockMvc.perform(post("/ai/chat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.TEXT_EVENT_STREAM)
-                        .content("{\"message\":\"hello\",\"chatId\":\"chat-1\"}"))
+                        .content("{\"message\":\"hello\",\"chatId\":\"chat-1\",\"mode\":\"DIARY_REVIEW\"}"))
                 .andExpect(status().isOk())
                 .andReturn();
 
@@ -93,7 +94,7 @@ class AiControllerTest {
     @Test
     void cancellingTheResponseSubscriptionCancelsTheModelStream() {
         AtomicBoolean cancelled = new AtomicBoolean();
-        when(relaMindApp.smartChatByStream("hello", "chat-1"))
+        when(relaMindApp.smartChatByStream("hello", "chat-1", ChatMode.AUTO))
                 .thenReturn(Flux.<String>create(sink -> {
                     sink.onCancel(() -> cancelled.set(true));
                     sink.next("Hi");
@@ -104,5 +105,19 @@ class AiControllerTest {
         subscription.dispose();
 
         assertTrue(cancelled.get());
+    }
+
+    @Test
+    void forwardsAnExplicitChatModeToTheApplicationRouter() {
+        when(relaMindApp.smartChatByStream("review my diary", "chat-2", ChatMode.DIARY_REVIEW))
+                .thenReturn(Flux.just("A diary-backed answer", "[DONE]"));
+
+        List<ServerSentEvent<AiController.ChatStreamEvent>> events =
+                controller.chat(new AiController.ChatRequest(
+                                "review my diary", "chat-2", ChatMode.DIARY_REVIEW))
+                        .collectList()
+                        .block();
+
+        assertEquals("A diary-backed answer", events.getFirst().data().content());
     }
 }

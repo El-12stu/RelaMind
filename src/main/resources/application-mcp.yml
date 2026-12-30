@@ -1,0 +1,10 @@
+spring:
+  ai:
+    mcp:
+      client:
+        enabled: true
+        streamable-http:
+          connections:
+            external:
+              url: ${RELAMIND_MCP_URL}
+              protocol: MODERN

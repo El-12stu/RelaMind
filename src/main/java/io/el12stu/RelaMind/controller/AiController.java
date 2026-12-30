@@ -1,6 +1,7 @@
 package io.el12stu.RelaMind.controller;
 
 import io.el12stu.RelaMind.agent.Manus;
+import io.el12stu.RelaMind.app.ChatMode;
 import io.el12stu.RelaMind.app.RelaMindApp;
 import jakarta.inject.Provider;
 import org.springframework.http.MediaType;
@@ -25,7 +26,11 @@ import reactor.core.publisher.Flux;
 @RequestMapping("/ai")
 public class AiController {
 
-    public record ChatRequest(String message, String chatId) {}
+    public record ChatRequest(String message, String chatId, ChatMode mode) {
+        public ChatRequest(String message, String chatId) {
+            this(message, chatId, ChatMode.AUTO);
+        }
+    }
 
     public record ChatStreamEvent(String type, String content) {}
 
@@ -64,7 +69,8 @@ public class AiController {
             return Flux.just(event("error", "消息不能为空"));
         }
 
-        return Flux.defer(() -> relaMindApp.smartChatByStream(request.message(), request.chatId()))
+        return Flux.defer(() -> relaMindApp.smartChatByStream(
+                        request.message(), request.chatId(), request.mode()))
                 .filter(chunk -> !"[DONE]".equals(chunk))
                 .map(chunk -> event("token", chunk))
                 .concatWithValues(event("done", ""))
@@ -84,7 +90,7 @@ public class AiController {
         if (request == null || request.message() == null || request.message().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "消息不能为空");
         }
-        return relaMindApp.smartChat(request.message(), request.chatId());
+        return relaMindApp.smartChat(request.message(), request.chatId(), request.mode());
     }
 
     /**
