@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -65,7 +66,7 @@ class ManusAgentTest {
                 .when(chatModel)
                 .call(any(Prompt.class));
 
-        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, redactionContext(), "");
+        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, redactionContext(), "", 20);
 
         assertEquals("The task is complete.", manus.run("Use the test tool."));
 
@@ -105,7 +106,7 @@ class ManusAgentTest {
                 .when(chatModel)
                 .call(any(Prompt.class));
 
-        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, redactionContext(), "");
+        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, redactionContext(), "", 20);
 
         List<String> chunks = manus.runByStream("Use the test tool.")
                 .collectList()
@@ -135,7 +136,8 @@ class ManusAgentTest {
                 new ToolCallback[0],
                 chatModel,
                 redactionContext(),
-                "https://api.deepseek.com");
+                "https://api.deepseek.com",
+                20);
 
         assertTrue(manus.run("Complete the request.").contains("Done."));
 
@@ -174,7 +176,7 @@ class ManusAgentTest {
                 .when(chatModel)
                 .call(any(Prompt.class));
 
-        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, redactionContext(), "");
+        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, redactionContext(), "", 20);
 
         assertEquals("Done.", manus.run("Search for the supplied contact."));
 
@@ -182,6 +184,16 @@ class ManusAgentTest {
         verify(callback).call(inputCaptor.capture(), any(ToolContext.class));
         assertTrue(inputCaptor.getValue().contains("RM_PII_"));
         org.junit.jupiter.api.Assertions.assertFalse(inputCaptor.getValue().contains("13800138000"));
+    }
+
+    @Test
+    void rejectsToolCallBudgetsOutsideSupportedRange() {
+        ChatModel chatModel = mock(ChatModel.class);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new Manus(new ToolCallback[0], chatModel, redactionContext(), "", 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Manus(new ToolCallback[0], chatModel, redactionContext(), "", 101));
     }
 
     private static PiiRedactionContext redactionContext() {

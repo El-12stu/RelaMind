@@ -30,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -40,7 +41,8 @@ import java.util.concurrent.atomic.AtomicReference;
 @Scope("prototype")
 public class Manus {
 
-    private static final int MAX_TOOL_CALLS = 20;
+    private static final int DEFAULT_MAX_TOOL_CALLS = 20;
+    private static final int ABSOLUTE_MAX_TOOL_CALLS = 100;
 
     private static final String SYSTEM_PROMPT = """
             You are RelaMind's personal-memory task assistant. Help the user organize,
@@ -65,7 +67,13 @@ public class Manus {
             ToolCallback[] allTools,
             ChatModel chatModel,
             PiiRedactionContext piiRedactionContext,
-            @Value("${spring.ai.openai.base-url:}") String openAiBaseUrl) {
+            @Value("${spring.ai.openai.base-url:}") String openAiBaseUrl,
+            @Value("${relamind.agent.max-tool-calls:" + DEFAULT_MAX_TOOL_CALLS + "}") int maxToolCalls) {
+        if (maxToolCalls < 1 || maxToolCalls > ABSOLUTE_MAX_TOOL_CALLS) {
+            throw new IllegalArgumentException(
+                    "relamind.agent.max-tool-calls must be between 1 and "
+                            + ABSOLUTE_MAX_TOOL_CALLS);
+        }
         this.piiRedactionContext = piiRedactionContext;
         ToolCallback[] observedTools = Arrays.stream(allTools)
                 .map(callback -> new ObservedToolCallback(
@@ -74,7 +82,7 @@ public class Manus {
 
         ToolCallingManager toolCallingManager = ToolCallingManager.builder()
                 .toolCallbackResolver(new StaticToolCallbackResolver(Arrays.asList(observedTools)))
-                .maxTotalToolCalls(MAX_TOOL_CALLS)
+                .maxTotalToolCalls(maxToolCalls)
                 .build();
 
         ChatClient.Builder builder = ChatClient.builder(
@@ -166,8 +174,22 @@ public class Manus {
 
         resetRunState();
         progressSink.set(payload -> send(emitter, payload));
+        AtomicReference<Thread> worker = new AtomicReference<>();
+        AtomicBoolean cancellationRequested = new AtomicBoolean();
+        Runnable cancelWorker = () -> {
+            progressSink.set(null);
+            cancellationRequested.set(true);
+            Thread activeWorker = worker.get();
+            if (activeWorker != null) {
+                activeWorker.interrupt();
+            }
+        };
 
-        Thread.startVirtualThread(() -> {
+        emitter.onTimeout(cancelWorker);
+        emitter.onError(ignored -> cancelWorker.run());
+        emitter.onCompletion(() -> progressSink.set(null));
+
+        Thread task = Thread.startVirtualThread(() -> {
             try {
                 send(emitter, Map.of("step", 0, "action", "开始任务"));
                 String answer = run(userPrompt);
@@ -191,9 +213,10 @@ public class Manus {
                 progressSink.set(null);
             }
         });
-
-        emitter.onTimeout(() -> progressSink.set(null));
-        emitter.onCompletion(() -> progressSink.set(null));
+        worker.set(task);
+        if (cancellationRequested.get()) {
+            task.interrupt();
+        }
         return emitter;
     }
 

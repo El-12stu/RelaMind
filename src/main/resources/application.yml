@@ -106,6 +106,9 @@ relamind:
     # Initial conservative gates; calibrate against an explicitly labeled Chinese test set.
     minimum-rag-confidence: ${RELAMIND_INTENT_RAG_CONFIDENCE:0.72}
     minimum-tool-confidence: ${RELAMIND_INTENT_TOOL_CONFIDENCE:0.88}
+  agent:
+    # Per-task ceiling enforced by Spring AI ToolCallingManager; range: 1..100.
+    max-tool-calls: ${RELAMIND_AGENT_MAX_TOOL_CALLS:20}
   mcp:
     # Exact MCP tool names to expose to Manus; empty means no external tools are registered.
     allowed-tools: ${RELAMIND_MCP_ALLOWED_TOOLS:}
