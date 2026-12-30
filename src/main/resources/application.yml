@@ -96,6 +96,10 @@ relamind:
   session:
     # Single-user deployment boundary only; this is not an authentication identity.
     owner-id: ${RELAMIND_SESSION_OWNER_ID:local-owner}
+  privacy:
+    egress:
+      # Optional comma-separated personal names; keep this value out of committed config and logs.
+      known-names: ${RELAMIND_PII_KNOWN_NAMES:}
   diary:
     zone-id: ${RELAMIND_DIARY_ZONE_ID:Asia/Shanghai}
   intent-routing:

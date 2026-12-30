@@ -1,5 +1,7 @@
 package io.el12stu.RelaMind.agent;
 
+import io.el12stu.RelaMind.privacy.PiiRedactionContext;
+import io.el12stu.RelaMind.privacy.PiiRedactor;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -17,10 +19,10 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -63,7 +65,7 @@ class ManusAgentTest {
                 .when(chatModel)
                 .call(any(Prompt.class));
 
-        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, "");
+        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, redactionContext(), "");
 
         assertEquals("The task is complete.", manus.run("Use the test tool."));
 
@@ -103,7 +105,7 @@ class ManusAgentTest {
                 .when(chatModel)
                 .call(any(Prompt.class));
 
-        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, "");
+        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, redactionContext(), "");
 
         List<String> chunks = manus.runByStream("Use the test tool.")
                 .collectList()
@@ -129,7 +131,11 @@ class ManusAgentTest {
                 .when(chatModel)
                 .call(any(Prompt.class));
 
-        Manus manus = new Manus(new ToolCallback[0], chatModel, "https://api.deepseek.com");
+        Manus manus = new Manus(
+                new ToolCallback[0],
+                chatModel,
+                redactionContext(),
+                "https://api.deepseek.com");
 
         assertTrue(manus.run("Complete the request.").contains("Done."));
 
@@ -137,5 +143,48 @@ class ManusAgentTest {
         verify(chatModel).call(promptCaptor.capture());
         OpenAiChatOptions options = (OpenAiChatOptions) promptCaptor.getValue().getOptions();
         assertEquals(Map.of("thinking", Map.of("type", "disabled")), options.getExtraBody());
+    }
+
+    @Test
+    void redactsToolArgumentsBeforeTheyReachAConnector() {
+        ToolCallback callback = mock(ToolCallback.class);
+        when(callback.getToolDefinition()).thenReturn(ToolDefinition.builder()
+                .name("safeTool")
+                .description("A test tool")
+                .inputSchema("{}")
+                .build());
+        when(callback.getToolMetadata()).thenReturn(ToolMetadata.builder().build());
+        when(callback.call(anyString(), any(ToolContext.class))).thenReturn("{\"ok\":true}");
+
+        ChatModel chatModel = mock(ChatModel.class);
+        OpenAiChatOptions modelOptions = OpenAiChatOptions.builder().model("test-model").build();
+        when(chatModel.getDefaultOptions()).thenReturn(modelOptions);
+        when(chatModel.getOptions()).thenReturn(modelOptions);
+        AssistantMessage toolRequest = AssistantMessage.builder()
+                .content("")
+                .toolCalls(List.of(new AssistantMessage.ToolCall(
+                        "call-1",
+                        "function",
+                        "safeTool",
+                        "{\"phone\":\"13800138000\"}")))
+                .build();
+        doReturn(
+                new ChatResponse(List.of(new Generation(toolRequest))),
+                new ChatResponse(List.of(new Generation(new AssistantMessage("Done.")))))
+                .when(chatModel)
+                .call(any(Prompt.class));
+
+        Manus manus = new Manus(new ToolCallback[]{callback}, chatModel, redactionContext(), "");
+
+        assertEquals("Done.", manus.run("Search for the supplied contact."));
+
+        var inputCaptor = forClass(String.class);
+        verify(callback).call(inputCaptor.capture(), any(ToolContext.class));
+        assertTrue(inputCaptor.getValue().contains("RM_PII_"));
+        org.junit.jupiter.api.Assertions.assertFalse(inputCaptor.getValue().contains("13800138000"));
+    }
+
+    private static PiiRedactionContext redactionContext() {
+        return new PiiRedactionContext(new PiiRedactor(""));
     }
 }

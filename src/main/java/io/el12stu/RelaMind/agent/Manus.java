@@ -1,6 +1,7 @@
 package io.el12stu.RelaMind.agent;
 
 import io.el12stu.RelaMind.advisor.MyLoggerAdvisor;
+import io.el12stu.RelaMind.privacy.PiiRedactionContext;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
@@ -55,6 +56,7 @@ public class Manus {
             """;
 
     private final ChatClient chatClient;
+    private final PiiRedactionContext piiRedactionContext;
     private final AtomicInteger stepCounter = new AtomicInteger();
     private final AtomicReference<ProgressSink> progressSink = new AtomicReference<>();
     private final CopyOnWriteArrayList<String> executedTools = new CopyOnWriteArrayList<>();
@@ -62,10 +64,12 @@ public class Manus {
     public Manus(
             ToolCallback[] allTools,
             ChatModel chatModel,
+            PiiRedactionContext piiRedactionContext,
             @Value("${spring.ai.openai.base-url:}") String openAiBaseUrl) {
+        this.piiRedactionContext = piiRedactionContext;
         ToolCallback[] observedTools = Arrays.stream(allTools)
                 .map(callback -> new ObservedToolCallback(
-                        callback, progressSink, stepCounter, executedTools))
+                        callback, piiRedactionContext, progressSink, stepCounter, executedTools))
                 .toArray(ToolCallback[]::new);
 
         ToolCallingManager toolCallingManager = ToolCallingManager.builder()
@@ -101,12 +105,14 @@ public class Manus {
     public String run(String userPrompt) {
         requirePrompt(userPrompt);
         resetRunState();
-        String answer = chatClient.prompt()
-                .system(SYSTEM_PROMPT)
-                .user(userPrompt)
-                .call()
-                .content();
-        return answer == null ? "" : answer;
+        try (PiiRedactionContext.Scope ignored = piiRedactionContext.open()) {
+            String answer = chatClient.prompt()
+                    .system(SYSTEM_PROMPT)
+                    .user(userPrompt)
+                    .call()
+                    .content();
+            return answer == null ? "" : answer;
+        }
     }
 
     /**
@@ -238,16 +244,19 @@ public class Manus {
     private static final class ObservedToolCallback implements ToolCallback {
 
         private final ToolCallback delegate;
+        private final PiiRedactionContext piiRedactionContext;
         private final AtomicReference<ProgressSink> progressSink;
         private final AtomicInteger stepCounter;
         private final List<String> executedTools;
 
         private ObservedToolCallback(
                 ToolCallback delegate,
+                PiiRedactionContext piiRedactionContext,
                 AtomicReference<ProgressSink> progressSink,
                 AtomicInteger stepCounter,
                 List<String> executedTools) {
             this.delegate = delegate;
+            this.piiRedactionContext = piiRedactionContext;
             this.progressSink = progressSink;
             this.stepCounter = stepCounter;
             this.executedTools = executedTools;
@@ -276,12 +285,13 @@ public class Manus {
         private String execute(String input, @Nullable ToolContext toolContext) {
             String toolName = delegate.getToolDefinition().name();
             int step = stepCounter.incrementAndGet();
+            String safeInput = piiRedactionContext.currentOrNewSession().redact(input).text();
             executedTools.add(toolName);
             publish(step, "调用工具", toolName);
             try {
                 String result = toolContext == null
-                        ? delegate.call(input)
-                        : delegate.call(input, toolContext);
+                        ? delegate.call(safeInput)
+                        : delegate.call(safeInput, toolContext);
                 publish(step, "工具执行完成", toolName);
                 return result;
             } catch (RuntimeException e) {

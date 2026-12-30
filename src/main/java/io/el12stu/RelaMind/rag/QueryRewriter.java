@@ -1,5 +1,6 @@
 package io.el12stu.RelaMind.rag;
 
+import io.el12stu.RelaMind.privacy.PiiRedactor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.rag.Query;
@@ -14,8 +15,10 @@ import org.springframework.stereotype.Component;
 public class QueryRewriter {
 
     private final QueryTransformer queryTransformer;
+    private final PiiRedactor piiRedactor;
 
-    public QueryRewriter(ChatModel dashscopeChatModel) {
+    public QueryRewriter(ChatModel dashscopeChatModel, PiiRedactor piiRedactor) {
+        this.piiRedactor = piiRedactor;
         ChatClient.Builder builder = ChatClient.builder(dashscopeChatModel);
         // 创建查询重写转换器
         queryTransformer = RewriteQueryTransformer.builder()
@@ -30,10 +33,12 @@ public class QueryRewriter {
      * @return
      */
     public String doQueryRewrite(String prompt) {
-        Query query = new Query(prompt);
+        PiiRedactor.Session session = piiRedactor.newSession();
+        String safePrompt = session.redact(prompt).text();
+        Query query = new Query(safePrompt);
         // 执行查询重写
         Query transformedQuery = queryTransformer.transform(query);
         // 输出重写后的查询
-        return transformedQuery.text();
+        return session.restore(transformedQuery.text());
     }
 }

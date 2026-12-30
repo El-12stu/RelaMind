@@ -1,5 +1,6 @@
 package io.el12stu.RelaMind.service;
 
+import io.el12stu.RelaMind.privacy.PiiRedactor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -34,11 +35,13 @@ public class GeminiOmniVideoProvider {
     private final String apiKey;
     private final String model;
     private final String ffmpegPath;
+    private final PiiRedactor piiRedactor;
 
     public GeminiOmniVideoProvider(
             @Value("${relamind.video.gemini.api-key:}") String apiKey,
             @Value("${relamind.video.gemini.model:gemini-omni-1.2-flash}") String model,
-            @Value("${relamind.video.ffmpeg-path:ffmpeg}") String ffmpegPath) {
+            @Value("${relamind.video.ffmpeg-path:ffmpeg}") String ffmpegPath,
+            PiiRedactor piiRedactor) {
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory();
         requestFactory.setReadTimeout(Duration.ofMinutes(4));
         this.restClient = RestClient.builder()
@@ -48,6 +51,7 @@ public class GeminiOmniVideoProvider {
         this.apiKey = apiKey;
         this.model = model;
         this.ffmpegPath = ffmpegPath;
+        this.piiRedactor = piiRedactor;
     }
 
     public GeneratedVideo generate(String visualPrompt) {
@@ -62,7 +66,7 @@ public class GeminiOmniVideoProvider {
 
         Map<String, Object> request = Map.of(
                 "model", model,
-                "input", visualPrompt,
+                "input", piiRedactor.redact(visualPrompt).text(),
                 "response_format", responseFormat);
 
         JsonNode interaction;

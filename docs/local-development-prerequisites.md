@@ -72,6 +72,8 @@ sh ./mvnw spring-boot:run -Dspring-boot.run.profiles=deepseek
 
 可用 `RELAMIND_INTENT_MODEL` 更换 DecisionModel，`RELAMIND_INTENT_RAG_CONFIDENCE` 和 `RELAMIND_INTENT_TOOL_CONFIDENCE` 调整检索/工具门槛。默认值 `0.72` 与 `0.88` 只是待校准的初值。Ollama 未启动、模型缺失或分类失败时，路由安全地退回普通聊天；不会用正则词表接管。
 
+模型出口的本地 PII guard 默认启用。可在未跟踪的本机配置中设置 `RELAMIND_PII_KNOWN_NAMES`，用逗号分隔补充需要识别的姓名；不要把真实姓名提交到仓库。自动检测覆盖常见手机号、校验通过的大陆身份证、Luhn 卡号和邮箱，姓名识别依赖词表或明确标签，不应视为完整 PII 检测。
+
 ### 后续发布约束：Docker Compose
 
 本地调试阶段可以按组件独立启动和验证；面向用户发布时，使用 Docker/Docker Compose 统一编排前端、后端、PostgreSQL、Ollama 及其模型卷，避免用户逐项安装和启动。仓库已有基础 `Dockerfile`、前端镜像文件和 `docker-compose.yml`，后续应在此基础上补齐 Ollama 服务、模型初始化、健康检查、持久化卷、密钥注入和一键启动文档。当前工作只记录该发布目标，不把 Docker 集成宣称为已完成。
