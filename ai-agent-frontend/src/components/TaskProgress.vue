@@ -19,9 +19,25 @@
         </template>
       </template>
       <template v-if="task.review">
+        <section v-if="timeline" class="activity-timeline" aria-label="运动时间线">
+          <h3>运动时间线</h3>
+          <p>{{ timeline.from }} 至 {{ timeline.to }} · {{ timeline.sourceName }}</p>
+          <p>{{ timeline.days.length }} 天有运动记录 · {{ minutes }} 分钟 · {{ overlap }} 天有同日日记</p>
+          <details v-for="day in timeline.days.slice(0, visibleDays)" :key="day.date">
+            <summary>{{ day.date }} · {{ day.durationMinutes }} 分钟 · {{ day.diaryId ? '有同日日记' : '无同日日记' }}</summary>
+            <ul>
+              <li v-for="record in day.records" :key="record.number">
+                {{ record.activity }} · {{ record.durationMinutes }} 分钟 <small>记录 #{{ record.number }}</small>
+              </li>
+            </ul>
+            <RouterLink v-if="day.diaryId" :to="{ path: '/diary', query: { entry: day.diaryId } }">打开当日日记 ↗</RouterLink>
+          </details>
+          <button v-if="visibleDays < timeline.days.length" type="button" class="secondary-button timeline-more"
+                  @click="visibleDays += 10">再显示 {{ Math.min(10, timeline.days.length - visibleDays) }} 天</button>
+        </section>
         <p class="task-answer">{{ task.review.answer }}</p>
         <details v-for="source in task.review.evidence" :key="source.id">
-          <summary>{{ source.date || source.label }}</summary>
+          <summary>{{ source.date ? `${source.date} · ${source.label}` : source.label }}</summary>
           <p>{{ source.excerpt }}</p>
           <RouterLink v-if="source.diaryId" :to="{ path: '/diary', query: { entry: source.diaryId } }">打开日记 ↗</RouterLink>
         </details>
@@ -46,6 +62,10 @@ const busy = ref(false)
 const latestEvent = ref('')
 const submitted = ref(false)
 const question = ref('')
+const visibleDays = ref(10)
+const timeline = computed(() => task.value?.review?.activityTimeline)
+const minutes = computed(() => timeline.value?.days.reduce((total, day) => total + day.durationMinutes, 0))
+const overlap = computed(() => timeline.value?.days.filter(day => day.diaryId).length)
 let stream
 const labels = {
   QUEUED: '排队中', RUNNING: '进行中', AWAITING_APPROVAL: '分镜待确认',
@@ -68,6 +88,7 @@ watch(() => props.id, async id => {
   error.value = ''
   latestEvent.value = ''
   submitted.value = false
+  visibleDays.value = 10
   try {
     await refresh(id)
     if (id !== props.id || finished.value) return
@@ -120,4 +141,9 @@ const followup = () => {
 .task-progress li + li { margin-top: .35rem; }
 .followup { margin-top: .75rem; }
 .followup input { min-width: 0; flex: 1; padding: .65rem; }
+.activity-timeline { margin: .8rem 0 1rem; padding-bottom: .75rem; border-bottom: 1px solid var(--line, #555); }
+.activity-timeline h3 { margin-bottom: .35rem; }
+.activity-timeline p { margin-block: .35rem; color: var(--ink-soft); font-size: .85rem; }
+.activity-timeline small { color: var(--ink-faint); }
+.timeline-more { margin-top: .5rem; padding: .4rem .75rem; }
 </style>

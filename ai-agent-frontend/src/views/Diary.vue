@@ -249,7 +249,7 @@
             <button type="button" class="delete-entry" @click="removeDiary(entry)">删除</button>
           </div>
           <div v-if="entry.tags?.length" class="history-tags">{{ entry.tags.join(' · ') }}</div>
-          <details>
+          <details :open="route.query.entry === entry.id">
             <summary>查看日记内容</summary>
             <p class="history-content">{{ entry.content }}</p>
           </details>

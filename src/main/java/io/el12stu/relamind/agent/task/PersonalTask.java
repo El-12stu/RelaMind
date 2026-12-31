@@ -22,13 +22,20 @@ public final class PersonalTask {
 
     public record Input(
             Kind kind, String question, LocalDate from, LocalDate to, List<UUID> diaryIds,
-            List<Source> sources, String style, boolean externalProcessingConfirmed, UUID previousTaskId) {}
+            List<Source> sources, String style, boolean externalProcessingConfirmed, UUID previousTaskId,
+            Source activityCsv) {}
 
     public record Source(String name, String text) {}
 
     public record Evidence(String id, UUID diaryId, LocalDate date, String label, String excerpt) {}
 
-    public record Review(String answer, List<Evidence> evidence) {}
+    public record Review(String answer, List<Evidence> evidence, ActivityTimeline activityTimeline) {}
+
+    public record ActivityRecord(int number, String activity, int durationMinutes) {}
+
+    public record ActivityDay(LocalDate date, int durationMinutes, UUID diaryId, List<ActivityRecord> records) {}
+
+    public record ActivityTimeline(String sourceName, LocalDate from, LocalDate to, List<ActivityDay> days) {}
 
     public record Draft(UUID version, String title, List<String> scenes, String visualPrompt) {}
 

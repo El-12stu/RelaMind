@@ -106,6 +106,18 @@ public class DiaryRepository {
         return result;
     }
 
+    public List<DiaryExcerpt> recentExcerpts(String ownerId, Instant from, Instant until) {
+        return jdbcTemplate.query("""
+                select id, substring(content, 1, 480) as excerpt
+                from relamind_diary_entries
+                where owner_id = ? and created_at >= ? and created_at < ?
+                order by created_at desc, id desc limit 3
+                """, (row, number) -> new DiaryExcerpt(UUID.fromString(row.getString(1)), row.getString(2)),
+                ownerId, Timestamp.from(from), Timestamp.from(until));
+    }
+
+    public record DiaryExcerpt(UUID diaryId, String excerpt) {}
+
     @Transactional
     public Optional<DiaryEntry> update(String ownerId, UUID id, String content, String mood, List<String> tags) {
         Instant updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);

@@ -201,9 +201,31 @@
             </article>
           </div>
           <p class="import-footnote">仅支持可选中文本的 PDF。启动任务后，所选文本临时存于任务中，处理完成后清除输入。</p>
+          <fieldset class="control-group activity-import">
+            <legend>运动记录 · 按日对照</legend>
+            <div class="activity-file">
+              <label class="secondary-button activity-picker">
+                <span aria-hidden="true">＋</span> {{ activityCsv ? '更换运动 CSV' : '添加运动 CSV' }}
+                <input type="file" accept=".csv,text/csv" aria-label="添加运动 CSV" :disabled="readingActivity" @change="readActivityCsv" />
+              </label>
+              <a class="text-button" :href="activitySample" download="activity-sample.csv">下载示例 ↗</a>
+            </div>
+            <p v-if="activityCsv" class="activity-selection">
+              <span>{{ activityCsv.name }}</span>
+              <button type="button" class="remove-source" aria-label="移除运动 CSV" @click="removeActivityCsv">×</button>
+            </p>
+            <p v-if="activityError" class="inline-error" role="alert">{{ activityError }}</p>
+          </fieldset>
         </div>
 
         <div class="source-analysis">
+          <fieldset class="control-group">
+            <legend>回顾日期范围 <span class="import-footnote">{{ activityCsv ? '留空按 CSV 日期' : '可选' }}</span></legend>
+            <div class="review-dates">
+              <label>开始日期<input v-model="reviewFrom" type="date" :max="reviewTo || undefined" /></label>
+              <label>结束日期<input v-model="reviewTo" type="date" :min="reviewFrom || undefined" /></label>
+            </div>
+          </fieldset>
           <label class="direction-label" for="source-question">你想把这些资料和日记放在一起看什么？</label>
           <textarea
             id="source-question"
@@ -214,7 +236,7 @@
           ></textarea>
           <label class="consent-row source-consent">
             <input v-model="sourceProcessingConfirmed" type="checkbox" />
-            <span>我确认将当前导入文本与所选日期范围的日记发送给当前配置的 AI 模型用于分析。资料不会保存成日记。</span>
+            <span>我同意将导入资料及范围内需要的日记摘录用于当前 AI 模型分析。所选证据和时间线会随任务结果保存。</span>
           </label>
           <button
             type="button"
@@ -235,7 +257,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useHead } from '@vueuse/head'
 import BrandMascot from '../components/BrandMascot.vue'
@@ -279,6 +301,14 @@ const fileError = ref('')
 const externalProcessingConfirmed = ref(false)
 const sourceProcessingConfirmed = ref(false)
 const sourceQuestion = ref('')
+const activityCsv = ref(null)
+const activityError = ref('')
+const readingActivity = ref(false)
+const reviewFrom = ref('')
+const reviewTo = ref('')
+const activitySample = `${import.meta.env.BASE_URL}activity-sample.csv`
+const defaultActivityQuestion = '哪些运动日期有日记可以交叉核对？请区分两边都提到的活动、仅有 CSV 记录，以及仅有同日日记但内容不匹配的情况。'
+watch([activityCsv, reviewFrom, reviewTo], () => { sourceProcessingConfirmed.value = false })
 const submittingReview = ref(false)
 const reviewError = ref('')
 const videoStatus = ref(null)
@@ -329,9 +359,11 @@ const canGenerateVideo = computed(() =>
   && !isGeneratingVideo.value
   && (selectedEntries.value.length > 0 || importedSources.value.length > 0))
 const canAnalyzeSources = computed(() =>
-  Boolean(sourceQuestion.value.trim())
+  Boolean(sourceQuestion.value.trim() || activityCsv.value)
   && sourceProcessingConfirmed.value
-  && (selectedEntries.value.length > 0 || importedSources.value.length > 0))
+  && !readingActivity.value
+  && !(reviewFrom.value && reviewTo.value && reviewFrom.value > reviewTo.value)
+  && (activityCsv.value || diaryEntries.value.length > 0 || importedSources.value.length > 0))
 
 const evenlySample = (items, limit) => {
   if (items.length <= limit) return items
@@ -443,6 +475,32 @@ const removeSource = index => {
   fileError.value = ''
 }
 
+const readActivityCsv = async event => {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  activityError.value = ''
+  readingActivity.value = true
+  try {
+    if (!file.name.toLowerCase().endsWith('.csv')) throw new Error('请选择 CSV 文件。')
+    if (file.size > 256 * 1024) throw new Error('运动 CSV 太大，请缩小导出范围。')
+    const text = await file.text()
+    if (!text.trim() || text.length > 65536) {
+      throw new Error('运动 CSV 必须包含内容，且最多 65,536 字符。')
+    }
+    activityCsv.value = { name: file.name, text }
+  } catch (error) {
+    activityError.value = error.message || '无法读取运动 CSV。'
+  } finally {
+    readingActivity.value = false
+  }
+}
+
+const removeActivityCsv = () => {
+  activityCsv.value = null
+  activityError.value = ''
+}
+
 const openTask = async id => {
   await router.replace({ query: { task: id } })
   await nextTick()
@@ -451,9 +509,8 @@ const openTask = async id => {
 
 const submit = async input => {
   const task = await createTask({
-    ...input,
-    from: rangeStart.value ? localDate(rangeStart.value) : null,
-    sources: importedSources.value.map(({ name, text }) => ({ name, text }))
+    sources: importedSources.value.map(({ name, text }) => ({ name, text })),
+    ...input
   })
   recentTasks.value = [task, ...recentTasks.value].slice(0, 25)
   await openTask(task.id)
@@ -466,6 +523,7 @@ const createMemoryVideo = async () => {
   try {
     await submit({
       kind: 'MEMORY_VIDEO',
+      from: rangeStart.value ? localDate(rangeStart.value) : null,
       externalProcessingConfirmed: externalProcessingConfirmed.value,
       style: selectedStyle.value,
       question: videoDirection.value.trim(),
@@ -480,7 +538,7 @@ const createMemoryVideo = async () => {
 
 const analyzeSources = () => {
   if (!canAnalyzeSources.value) return
-  continueSourceAnalysis({ question: sourceQuestion.value.trim() })
+  continueSourceAnalysis({ question: sourceQuestion.value.trim() || defaultActivityQuestion })
 }
 
 const continueSourceAnalysis = async ({ question, previousTaskId }) => {
@@ -488,7 +546,10 @@ const continueSourceAnalysis = async ({ question, previousTaskId }) => {
   submittingReview.value = true
   reviewError.value = ''
   try {
-    await submit({ kind: 'PERSONAL_REVIEW', question, previousTaskId, externalProcessingConfirmed: true })
+    await submit({
+      kind: 'PERSONAL_REVIEW', question, previousTaskId, externalProcessingConfirmed: true,
+      from: reviewFrom.value || null, to: reviewTo.value || null, activityCsv: activityCsv.value
+    })
   } catch (error) {
     reviewError.value = error.response?.data?.message || '暂时无法提交回顾任务。'
   } finally {
@@ -1181,6 +1242,19 @@ onMounted(() => {
 }
 
 .source-analysis .direction-label { line-height: 1.55; }
+.activity-import { margin-top: 14px; }
+.activity-file, .activity-selection { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.activity-picker { position: relative; padding: .5rem .75rem; cursor: pointer; }
+.activity-picker input { position: absolute; inset: 0; width: 100%; cursor: pointer; opacity: 0; }
+.activity-picker:focus-within { outline: 2px solid var(--moss); outline-offset: 2px; }
+.activity-selection { margin: 8px 0 0; font-size: .8rem; overflow-wrap: anywhere; }
+.review-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.review-dates label { display: grid; gap: .35rem; font-size: .75rem; color: var(--ink-soft); }
+.review-dates input {
+  width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid var(--glass-border); border-radius: 8px;
+  padding: .4rem; color: var(--ink); background: rgba(12, 16, 30, .94); color-scheme: dark;
+}
+@media (max-width: 390px) { .review-dates { grid-template-columns: 1fr; } }
 .source-analysis textarea { min-height: 82px; }
 .source-consent { margin-top: 10px; }
 .analyze-button { min-height: 39px; margin-top: 11px; font-size: 10px; }

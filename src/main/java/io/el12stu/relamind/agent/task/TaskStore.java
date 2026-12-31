@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.Duration;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -22,19 +23,22 @@ public class TaskStore {
     private static final Duration LEASE = Duration.ofMinutes(10);
     private final JdbcTemplate jdbc;
     private final JsonMapper json;
+    private final TaskActivityRepository activities;
 
-    public TaskStore(JdbcTemplate jdbc, JsonMapper json) {
+    public TaskStore(JdbcTemplate jdbc, JsonMapper json, TaskActivityRepository activities) {
         this.jdbc = jdbc;
         this.json = json;
+        this.activities = activities;
     }
 
     @Transactional
-    public View create(String owner, Input input) {
+    public View create(String owner, Input input, List<ActivityCsv.Row> records, ZoneId zone) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 insert into relamind_tasks (id, owner_id, kind, status, input_json, created_at)
                 values (?, ?, ?, 'QUEUED', ?, ?)
                 """, id.toString(), owner, input.kind().name(), json.writeValueAsString(input), now());
+        activities.save(id, records, zone);
         append(id, "task.queued", "已加入任务队列");
         return new View(id, input.kind(), Status.QUEUED, null, null);
     }
@@ -110,7 +114,7 @@ public class TaskStore {
                 update relamind_tasks set status = 'AWAITING_APPROVAL', lease_token = null, lease_until = null,
                     input_json = ? where id = ?
                 """, json.writeValueAsString(new Input(Kind.MEMORY_VIDEO, null, null, null,
-                List.of(), List.of(), null, false, null)), work.id().toString());
+                List.of(), List.of(), null, false, null, null)), work.id().toString());
         append(work.id(), "approval.required", "分镜已就绪，等待确认");
     }
 
@@ -139,6 +143,7 @@ public class TaskStore {
                 and status in ('QUEUED', 'RUNNING', 'AWAITING_APPROVAL')
                 """, id.toString(), owner);
         if (updated == 0) return false;
+        activities.clear(id);
         append(id, "task.cancelled", "任务已停止");
         return true;
     }
@@ -187,6 +192,7 @@ public class TaskStore {
     }
 
     private void finish(UUID id, Status status, String message) {
+        activities.clear(id);
         jdbc.update("""
                 update relamind_tasks set status = ?, input_json = null, lease_token = null, lease_until = null
                 where id = ?

@@ -35,18 +35,33 @@ public class TaskService {
     }
 
     public View createReviewFromChat(String question) {
-        return create(new Input(Kind.PERSONAL_REVIEW, question, null, null, List.of(), List.of(), null, true, null));
+        return create(new Input(Kind.PERSONAL_REVIEW, question, null, null, List.of(), List.of(), null, true, null, null));
     }
 
     public View create(Input input) {
         if (input == null || input.kind() == null || !input.externalProcessingConfirmed()) {
             throw new IllegalArgumentException("请先确认所选资料可用于本次 AI 处理");
         }
+        if (input.kind() == Kind.MEMORY_VIDEO && input.activityCsv() != null) {
+            throw new IllegalArgumentException("运动 CSV 仅用于资料回顾");
+        }
         LocalDate today = LocalDate.now(zone);
-        var from = input.from() == null ? today.minusYears(10) : input.from();
-        var to = input.to() == null ? today : input.to();
-        if (from.isAfter(to) || from.isBefore(today.minusYears(20)) || to.isAfter(today.plusDays(1))) {
+        var earliest = today.minusYears(20);
+        var latest = today.plusDays(1);
+        var records = input.activityCsv() == null ? List.<ActivityCsv.Row>of() : ActivityCsv.parse(input.activityCsv());
+        if (records.stream().anyMatch(row -> row.date().isBefore(earliest) || row.date().isAfter(latest))) {
+            throw new IllegalArgumentException("运动 CSV 中存在超出支持范围的日期");
+        }
+        var from = input.from() != null ? input.from() : records.stream().map(ActivityCsv.Row::date)
+                .min(LocalDate::compareTo).orElse(today.minusYears(10));
+        var to = input.to() != null ? input.to() : records.stream().map(ActivityCsv.Row::date)
+                .max(LocalDate::compareTo).orElse(today);
+        if (from.isAfter(to) || from.isBefore(earliest) || to.isAfter(latest)) {
             throw new IllegalArgumentException("日期范围无效");
+        }
+        var selectedRecords = records.stream().filter(row -> !row.date().isBefore(from) && !row.date().isAfter(to)).toList();
+        if (!records.isEmpty() && selectedRecords.isEmpty()) {
+            throw new IllegalArgumentException("所选日期范围内没有 CSV 运动记录");
         }
         String question = input.question() == null ? "" : input.question().strip();
         var ids = input.diaryIds() == null ? List.<UUID>of() : input.diaryIds();
@@ -81,7 +96,8 @@ public class TaskService {
             throw new IllegalArgumentException("上一次回顾未完成");
         }
         return store.create(owner, new Input(input.kind(), question, from, to, ids, List.copyOf(sources),
-                input.style(), true, input.previousTaskId()));
+                input.style(), true, input.previousTaskId(),
+                input.activityCsv() == null ? null : new Source(input.activityCsv().name(), null)), selectedRecords, zone);
     }
 
     public View get(UUID id) {

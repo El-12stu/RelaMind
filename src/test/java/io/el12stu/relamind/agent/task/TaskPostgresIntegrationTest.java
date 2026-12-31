@@ -18,4 +18,10 @@ class TaskPostgresIntegrationTest {
         TaskRuntimeTest.assertVideoRecovery(new DriverManagerDataSource(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
     }
+
+    @Test
+    void postgresMatchesActivityDaysAndCleansTemporaryRows() throws Exception {
+        TaskRuntimeTest.assertActivityReview(new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+    }
 }

@@ -15,10 +15,16 @@
 
 日记仍存于规范 SQL 表。Spring AI `TokenTextSplitter` 生成带稳定 ID 的向量片段，保存独立的原始日记 ID 和时间元数据。更新和删除按 owner 与原日记 ID 清除旧片段；首次任务检索可从原表重建索引。`local` 使用进程内向量库，`docker` 使用 PgVector；未配置 Embedding 时，任务仍可使用导入资料与 SQL 统计。
 
+### 运动记录与日记对照
+
+`PERSONAL_REVIEW` 可额外接收 `activityCsv: {name, text}`。只接受一份 UTF-8 CSV（可含 BOM，最多 500 条），列为 `date`（`YYYY-MM-DD`）、`activity`、`duration_minutes`（1–1440 的整数）。任务创建时解析并只保存所选区间的规范化记录；SQL 按日记时区和 owner 匹配日期。结束或取消时清理临时行；成功结果保留时间线、CSV 记录序号和引用。
+
+这类任务额外提供 `get_activity_timeline` 与 `read_diary_on_date`。Agent 可先查日期及统计，再读同日日记开头或使用 RAG 补查。页面直接用数据库对齐后的结果展示时间线；同日存在日记不等于它记载了运动，CSV 缺某一天也不代表当天没运动。普通报告仍可作为文本导入；尚无外部应用的专用连接器。
+
 ## 验证与部署边界
 
 - `sh ./mvnw test`：离线框架工具循环、引用、H2 Graph 恢复及任务状态测试。
-- `sh ./mvnw -Ppostgres-integration -Dtest=TaskPostgresIntegrationTest,DiaryRepositoryPostgresIntegrationTest test`：需要可用 Docker；在 PostgreSQL 16 验证审批、恢复、事件续读和日记索引队列。
+- `sh ./mvnw -Ppostgres-integration -Dtest=TaskPostgresIntegrationTest,DiaryRepositoryPostgresIntegrationTest test`：需要可用 Docker；在 PostgreSQL 16 验证任务恢复、运动记录对齐与清理、日记索引队列。
 - `cd ai-agent-frontend && npm run build`：前端编译。配置说明见 [CONFIGURATION.md](../CONFIGURATION.md)。
 - 当前按单用户部署。`RELAMIND_SESSION_OWNER_ID` 是数据分区，不是认证。公开部署前需要身份隔离和数据保留/删除能力。视频供应商仍需密钥和 FFmpeg；没有开启通用 MCP 工具或多段并行渲染。
 
