@@ -1,18 +1,17 @@
 package io.el12stu.relamind.creative.application;
 
 import io.el12stu.relamind.creative.model.MemoryVideoRequest;
-import io.el12stu.relamind.creative.model.MemoryVideoResponse;
+import io.el12stu.relamind.agent.task.PersonalTask.Draft;
 import io.el12stu.relamind.creative.application.GeminiOmniVideoProvider.GeneratedVideo;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.UUID;
 
 @Service
 public class MemoryVideoService {
@@ -44,7 +43,7 @@ public class MemoryVideoService {
         this.videoProvider = videoProvider;
     }
 
-    public MemoryVideoResponse generate(MemoryVideoRequest request) {
+    public Draft prepare(MemoryVideoRequest request) {
         validate(request);
         if (!videoProvider.isConfigured()) {
             throw new GeminiOmniVideoProvider.VideoGenerationUnavailableException(
@@ -75,27 +74,23 @@ public class MemoryVideoService {
             throw new IllegalStateException("无法从所选资料生成分镜，请稍后重试。");
         }
 
-        GeneratedVideo video = videoProvider.generate(draft.visualPrompt());
-        String storyboard = draft.sceneNotes() == null
-                ? ""
+        List<String> scenes = draft.sceneNotes() == null
+                ? List.of()
                 : draft.sceneNotes().stream()
                         .filter(StringUtils::hasText)
                         .map(String::trim)
-                        .collect(Collectors.joining("\n"));
-        List<String> dates = request.diaryMoments() == null
-                ? List.of()
-                : request.diaryMoments().stream()
-                        .map(MemoryVideoRequest.DiaryMoment::date)
-                        .filter(StringUtils::hasText)
-                        .distinct()
+                        .limit(8)
                         .toList();
+        if (scenes.isEmpty() || draft.visualPrompt().length() > 6000
+                || scenes.stream().anyMatch(scene -> scene.length() > 800)) {
+            throw new IllegalStateException("短片分镜格式有误");
+        }
+        return new Draft(UUID.randomUUID(), StringUtils.hasText(draft.title()) ? draft.title() : "一段记忆",
+                scenes, draft.visualPrompt());
+    }
 
-        return new MemoryVideoResponse(
-                StringUtils.hasText(draft.title()) ? draft.title().trim() : "一段记忆",
-                storyboard,
-                dates,
-                video.mimeType(),
-                java.util.Base64.getEncoder().encodeToString(video.bytes()));
+    public GeneratedVideo render(Draft draft) {
+        return videoProvider.generate(draft.visualPrompt());
     }
 
     private void validate(MemoryVideoRequest request) {

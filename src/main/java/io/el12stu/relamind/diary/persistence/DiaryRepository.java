@@ -94,6 +94,18 @@ public class DiaryRepository {
         return Optional.of(withTags(entry, findTags(ownerId, List.of(id)).getOrDefault(id, List.of())));
     }
 
+    public Map<String, Long> countByMood(String ownerId, Instant from, Instant until) {
+        Map<String, Long> result = new LinkedHashMap<>();
+        jdbcTemplate.query("""
+                select coalesce(mood, '未标注心情') as label, count(*) as total
+                from relamind_diary_entries
+                where owner_id = ? and created_at >= ? and created_at < ?
+                group by coalesce(mood, '未标注心情') order by total desc, label
+                """, (RowCallbackHandler) row -> result.put(row.getString(1), row.getLong(2)),
+                ownerId, Timestamp.from(from), Timestamp.from(until));
+        return result;
+    }
+
     @Transactional
     public Optional<DiaryEntry> update(String ownerId, UUID id, String content, String mood, List<String> tags) {
         Instant updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);

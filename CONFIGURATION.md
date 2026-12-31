@@ -75,26 +75,11 @@ docker-compose -f docker-compose.yml up -d
 |---------|------|
 | `SEARCH_API_KEY` | 搜索 API Key（如果使用搜索功能） |
 | `SPRING_AI_MODEL_DECISION` | 设为 `ollama` 启用 Ollama 本地意图分类；默认关闭 |
-| `RELAMIND_MCP_URL` | Streamable HTTP MCP 服务地址；只在启用 `mcp` profile 时需要 |
-| `RELAMIND_MCP_TIMEOUT` | MCP 请求超时，默认 `20s` |
-| `RELAMIND_MCP_ALLOWED_TOOLS` | 逗号分隔的 MCP 工具精确名称；空值时不向 Agent 暴露外部工具 |
 | `GEMINI_API_KEY` | 可选；启用记忆短片生成，密钥只由后端读取 |
 | `RELAMIND_VIDEO_MODEL` | 可选；记忆短片模型，默认 `gemini-omni-1.2-flash` |
 | `RELAMIND_FFMPEG_PATH` | 可选；FFmpeg 可执行文件路径，默认从 `PATH` 查找；后端需安装 FFmpeg 才能输出静音短片 |
 
-记忆短片会把用户明确选中的日记和资料发送给配置的聊天模型制作分镜，再发送给 Gemini 生成视频。前端需要用户勾选同意；未配置 Gemini 时不会把所选内容发给聊天模型。导入的 PDF 文本目前在浏览器提取，不上传保存；生成视频会由后端移除音轨。
-
-### 启用外部 MCP 连接
-
-MCP 默认关闭。配置服务地址后，通过 `SPRING_PROFILES_ACTIVE=local,mcp` 加载现代 Streamable HTTP 客户端：
-
-```bash
-RELAMIND_MCP_URL=http://127.0.0.1:8127/mcp \
-SPRING_PROFILES_ACTIVE=local,mcp,deepseek \
-sh ./mvnw spring-boot:run
-```
-
-`RELAMIND_MCP_URL` 必须指向实际兼容 Streamable HTTP 的 MCP 服务。原仓库的图片搜索示例含占位密钥且使用 STDIO，已从默认客户端配置移除；不要把该示例地址填在这里。即使连接成功，外部工具也只有列入 `RELAMIND_MCP_ALLOWED_TOOLS` 后才会提供给 Agent。项目不具备自动的只读识别或写操作审批；只允许已核实为只读、且服务端凭证和访问控制已经配置的工具。
+任务和 Graph checkpoint 使用应用的数据库，无需另建服务。浏览器提取 PDF 文本；提交时才随任务上传，处理后清除任务输入。短片先由聊天模型生成分镜，确认后只把画面描述交给 Gemini；后端移除音轨。未配置 Gemini 时不会提交短片任务。
 
 ## 🔄 修改配置后如何生效
 

@@ -1,15 +1,12 @@
 package io.el12stu.relamind.chat.application;
 
-import io.el12stu.relamind.agent.Manus;
 import io.el12stu.relamind.advisor.MyLoggerAdvisor;
 import io.el12stu.relamind.advisor.SensitiveWordAdvisor;
-import io.el12stu.relamind.advisor.ToolCallLimitAdvisor;
 import io.el12stu.relamind.chat.application.IntentDetectionResult.ChatIntent;
 import io.el12stu.relamind.chat.session.SessionChatContext;
 import io.el12stu.relamind.diary.rag.DiaryRagAdvisorFactory;
 import io.el12stu.relamind.diary.rag.QueryRewriter;
 import jakarta.annotation.Resource;
-import jakarta.inject.Provider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
@@ -23,8 +20,6 @@ import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 
 import java.util.List;
 import java.util.function.Consumer;
@@ -35,7 +30,6 @@ public class RelaMindApp {
 
     private final ChatClient chatClient;
     private final SessionChatContext sessionChatContext;
-    private final Provider<Manus> manusProvider;
 
 
 
@@ -83,10 +77,8 @@ public class RelaMindApp {
             ChatModel dashscopeChatModel,
             SessionService sessionService,
             SessionChatContext sessionChatContext,
-            SensitiveWordService sensitiveWordService,
-            Provider<Manus> manusProvider) {
+            SensitiveWordService sensitiveWordService) {
         this.sessionChatContext = sessionChatContext;
-        this.manusProvider = manusProvider;
         List<Advisor> sessionAdvisors = SessionAdvisors.builder(sessionService)
                 .compaction(
                         new TurnCountTrigger(40),
@@ -97,7 +89,6 @@ public class RelaMindApp {
                 .defaultAdvisors(sessionAdvisors)
                 .defaultAdvisors(
                         new SensitiveWordAdvisor(sensitiveWordService, dashscopeChatModel),
-                        new ToolCallLimitAdvisor(),
                         new MyLoggerAdvisor()
                 )
                 .build();
@@ -219,70 +210,11 @@ public class RelaMindApp {
                 .concatWith(Flux.just("[DONE]"));
     }
 
-    /**
-     * Compatibility entry point. Tool requests use the same multi-turn task runtime as Manus.
-     */
-    public Flux<String> doChatWithToolsByStream(String message, String chatId) {
-        return manusProvider.get().runByStream(message);
-    }
-
-    /**
-     * Compatibility entry point for existing internal callers.
-     *
-     * @param message
-     * @param chatId
-     * @return
-     */
-    public String doChatWithTools(String message, String chatId) {
-        return manusProvider.get().run(message);
-    }
-
     private Consumer<ChatClient.AdvisorSpec> session(String clientChatId) {
         return SessionAdvisors.session(sessionChatContext.resolveSessionId(clientChatId));
     }
 
-    /**
-     * 智能聊天路由 - 根据用户意图自动选择最合适的聊天方式
-     * 
-     * @param message 用户消息
-     * @param chatId 会话ID
-     * @return AI回复
-     */
-    public String smartChat(String message, String chatId) {
-        return smartChat(message, chatId, ChatMode.AUTO);
-    }
-
-    public String smartChat(String message, String chatId, ChatMode requestedMode) {
-        ChatMode mode = resolveMode(message, requestedMode);
-        log.info("Smart route selected; mode={}", mode);
-        return switch (mode) {
-            case DIARY_REVIEW -> doChatWithRag(message, chatId);
-            case TASK -> manusProvider.get().run(message);
-            case AUTO, CHAT -> doChat(message, chatId);
-        };
-    }
-
-    /**
-     * 智能聊天路由 - 流式版本
-     */
-    public Flux<String> smartChatByStream(String message, String chatId) {
-        return smartChatByStream(message, chatId, ChatMode.AUTO);
-    }
-
-    public Flux<String> smartChatByStream(String message, String chatId, ChatMode requestedMode) {
-        return Mono.fromCallable(() -> resolveMode(message, requestedMode))
-                .subscribeOn(Schedulers.boundedElastic())
-                .flatMapMany(mode -> {
-                    log.info("Smart streaming route selected; mode={}", mode);
-                    return switch (mode) {
-                        case DIARY_REVIEW -> doChatWithRagByStream(message, chatId);
-                        case TASK -> manusProvider.get().runByStream(message);
-                        case AUTO, CHAT -> doChatByStream(message, chatId);
-                    };
-                });
-    }
-
-    private ChatMode resolveMode(String message, ChatMode requestedMode) {
+    public ChatMode resolveMode(String message, ChatMode requestedMode) {
         ChatMode mode = requestedMode == null ? ChatMode.AUTO : requestedMode;
         if (mode != ChatMode.AUTO) {
             return mode;

@@ -36,6 +36,8 @@ const connectPostSSE = (url, payload) => {
       const payload = JSON.parse(dataLines.join('\n'))
       if (payload.type === 'token') {
         stream.onmessage?.({ data: payload.content })
+      } else if (payload.type === 'task') {
+        stream.ontask?.(payload.content)
       } else if (payload.type === 'done') {
         stream.onmessage?.({ data: '[DONE]' })
       } else if (payload.type === 'error' || eventName === 'error') {
@@ -106,9 +108,14 @@ export const chatWithRelaMind = (message, chatId, mode = 'AUTO') => {
  * @param {string} message - 用户消息
  * @returns {Object} 可取消的 SSE 连接
  */
-export const runTask = (message, chatId) => {
-  return connectPostSSE('/ai/chat', { message, chatId, mode: 'TASK' })
-}
+export const createTask = async data => (await request.post('/tasks', data)).data
+export const listTasks = async () => (await request.get('/tasks')).data
+export const getTask = async id => (await request.get(`/tasks/${encodeURIComponent(id)}`)).data
+export const approveTask = async (id, version) =>
+  (await request.post(`/tasks/${encodeURIComponent(id)}/approval`, { version })).data
+export const cancelTask = async id => (await request.post(`/tasks/${encodeURIComponent(id)}/cancel`)).data
+export const taskVideoUrl = id => `${API_BASE_URL}/tasks/${encodeURIComponent(id)}/video`
+export const watchTask = id => new EventSource(`${API_BASE_URL}/tasks/${encodeURIComponent(id)}/events`)
 
 /**
  * 保存日记记录
@@ -170,25 +177,18 @@ export const getDiaryReview = async (days = 30, question = '') => {
   return response.data
 }
 
-export const generateMemoryVideo = async requestData => {
-  const response = await request.post('/creative/video', requestData, { timeout: 300000 })
-  return response.data
-}
-
 export const getMemoryVideoStatus = async () => {
-  const response = await request.get('/creative/video/status')
+  const response = await request.get('/tasks/video-status')
   return response.data
 }
 
 export default {
   chatWithRelaMind,
-  runTask,
   saveDiary,
   quickSaveDiary,
   listDiaries,
   updateDiary,
   deleteDiary,
   getDiaryReview,
-  generateMemoryVideo,
   getMemoryVideoStatus
 }

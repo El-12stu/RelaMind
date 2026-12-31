@@ -24,7 +24,7 @@
 - 日记关系表由 `src/main/resources/db/migration/` 中的 Flyway 迁移创建。PostgreSQL 是 Compose/部署场景的可选数据库；日记 CRUD 本地运行不要求启动 PostgreSQL。
 - `local` profile 默认向量存储是进程内 `SimpleVectorStore`，重启后可从关系型日记重建；Docker Compose 的 `docker` profile 使用 PostgreSQL PgVector。DeepSeek 本地配置关闭了 embedding 和 RAG 向量组件，因此它们不是保存、读取日记的前置条件。
 - 意图路由的 DecisionModel 默认关闭。要启用本地分类，需额外安装 Ollama 并下载分类模型；这与日记保存、普通聊天无关。
-- 搜索 API 仅在实际调用联网搜索工具时需要；MCP 配置样例不代表默认聊天已启用 MCP。
+- 任务表由 Flyway 创建；H2 和 PostgreSQL 均使用同一应用数据库存放 Graph checkpoint。当前任务工具仅限回顾资料和日记。
 
 ## 模型与密钥配置
 
@@ -74,7 +74,7 @@ sh ./mvnw spring-boot:run -Dspring-boot.run.profiles=deepseek
 
 模型出口的本地 PII guard 默认启用。可在未跟踪的本机配置中设置 `RELAMIND_PII_KNOWN_NAMES`，用逗号分隔补充需要识别的姓名；不要把真实姓名提交到仓库。自动检测覆盖常见手机号、校验通过的大陆身份证、Luhn 卡号和邮箱，姓名识别依赖词表或明确标签，不应视为完整 PII 检测。
 
-复杂任务每轮工具调用总数默认上限为 20，可用 `RELAMIND_AGENT_MAX_TOOL_CALLS` 设置为 1–100。旧 Manus SSE 接口在超时或连接异常时会中断执行虚拟线程；第三方 HTTP 请求是否立即停止仍取决于对应客户端是否响应线程中断。
+任务助手运行、审批和断线恢复见[任务助手技术说明](spring-ai-alibaba-modernization.md)。DeepSeek 本地 profile 未开启日记向量检索时，可用导入报告和 SQL 统计进行回顾。
 
 ### 后续发布约束：Docker Compose
 
@@ -98,18 +98,17 @@ npm run dev
 
 打开 `http://localhost:3000`。前端开发环境直接请求 `http://localhost:8123/api`。关闭后端进程会停止 API，但 H2 文件保留。
 
-`spring-boot:run` 会为运行应用编译所需源代码；这与执行 `package` 生成最终交付包不同。本次修复按约定不运行 `package`、Docker 镜像构建或前端 `npm run build`。
+`spring-boot:run` 会编译运行所需源代码。生产前端另用 `npm run build` 验证。
 
 ## 运行检查
 
 1. `GET http://localhost:8123/api/diary` 应返回 HTTP 200 和日记数组（新数据库可为空）。
 2. 日记页能够加载；可用一条明确标记为测试的记录检查保存、刷新和读取，再在页面中删除该测试记录。
-3. 普通对话接口可用 `POST /api/ai/chat/sync` 检查模型连接。
-4. 复杂任务助手使用 SSE：`GET /api/ai/manus?message=...`。HTTP 200 只代表 SSE 连接建立；还要确认事件显示有效步骤和最终结果。若模型或工具调用失败，当前 Agent 代码会把部分异常转成通用消息，因此需要同时查看后端日志。
-5. 若已启用 Ollama 分类器，先确认 `http://localhost:11434/api/tags` 可用，再通过普通对话、明确的历史查询和明确的联网请求核验分流。Ollama 不可用时应仍能正常对话；该行为已有离线单元测试，但小模型中文分类质量尚未完成真实样本评测。
+3. 普通对话使用 `POST /api/ai/chat`，请求 `mode=CHAT`；检查 `token` 和 `done` 事件。
+4. 在创作页提交回顾，确认「最近任务」从排队变为完成，并能打开引用。API 使用 `POST /api/tasks`，随后订阅 `GET /api/tasks/{id}/events`。
+5. 若已启用 Ollama 分类器，先检查 `http://localhost:11434/api/tags`，再通过对话、历史查询和个人资料整理核验分流。分类器不可用时仍可普通对话。
 
 ## 已知排障记录
 
 - 2026-12-28，本地日记列表和保存均因 H2 中缺少 `relamind_diary_entries` 表返回 500。仓库已有 Flyway 迁移脚本，但原依赖未包含 Spring Boot 4 的 Flyway starter，导致迁移未自动运行。本次修复在 `pom.xml` 添加该 starter；重新启动后端时应由 Flyway 执行尚未应用的迁移。
-- 同日，普通 DeepSeek 对话和标准工具调用接口返回正常；Manus SSE 可建立连接，但各步骤均显示模型处理失败的通用消息。修复让 Manus 沿用模型自身的工具选项，并在 DeepSeek 的工具请求中关闭 thinking mode；该代码尚未重新启动验证。不要把 SSE 的 HTTP 200 当作复杂任务已成功。
 - 用户当前工作区原有多个未提交的 DeepSeek 适配修改。本次文档不记录其密钥，也不应把未提交配置一并提交。

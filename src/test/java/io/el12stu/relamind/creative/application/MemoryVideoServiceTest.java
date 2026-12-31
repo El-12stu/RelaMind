@@ -29,7 +29,7 @@ class MemoryVideoServiceTest {
                 List.of());
 
         IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class, () -> service.generate(request));
+                IllegalArgumentException.class, () -> service.prepare(request));
 
         assertEquals("请先确认所选资料可以发送给 AI 服务处理。", exception.getMessage());
         verify(provider, never()).generate(org.mockito.ArgumentMatchers.anyString());
@@ -52,7 +52,7 @@ class MemoryVideoServiceTest {
 
         assertThrows(
                 GeminiOmniVideoProvider.VideoGenerationUnavailableException.class,
-                () -> service.generate(request));
+                () -> service.prepare(request));
 
         verify(provider, never()).generate(org.mockito.ArgumentMatchers.anyString());
     }

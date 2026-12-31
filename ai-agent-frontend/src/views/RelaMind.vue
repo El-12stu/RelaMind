@@ -39,6 +39,9 @@
           <span v-if="selectedMode === mode.value" class="mode-check" aria-hidden="true">✓</span>
         </button>
       </div>
+      <RouterLink v-if="taskId" class="text-button" :to="{ path: '/super-agent', query: { task: taskId } }">
+        查看创作任务 ↗
+      </RouterLink>
 
       <ChatRoom
         class="conversation-chat"
@@ -74,6 +77,7 @@ useHead({
 const messages = ref([])
 const connectionStatus = ref('disconnected')
 const selectedMode = ref('AUTO')
+const taskId = ref('')
 const chatId = `relamind_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`
 const todayLabel = computed(() => new Intl.DateTimeFormat('zh-CN', {
   month: 'long', day: 'numeric', weekday: 'long'
@@ -117,6 +121,10 @@ const sendMessage = message => {
   connectionStatus.value = 'connecting'
   let receivedDone = false
   eventSource = chatWithRelaMind(message.trim(), chatId, selectedMode.value)
+  eventSource.ontask = id => {
+    taskId.value = id
+    messages.value[aiMessageIndex].content = '回顾任务已提交，可以在创作页查看。'
+  }
 
   eventSource.onmessage = ({ data }) => {
     if (data === '[DONE]') {

@@ -1,9 +1,10 @@
 package io.el12stu.relamind.chat.api;
 
-import io.el12stu.relamind.agent.Manus;
+import io.el12stu.relamind.agent.task.PersonalTask;
+import io.el12stu.relamind.agent.task.TaskService;
 import io.el12stu.relamind.chat.application.ChatMode;
 import io.el12stu.relamind.chat.application.RelaMindApp;
-import jakarta.inject.Provider;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
@@ -11,6 +12,9 @@ import org.springframework.test.web.servlet.MvcResult;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,12 +29,19 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 class AiControllerTest {
 
     private final RelaMindApp relaMindApp = mock(RelaMindApp.class);
-    private final Provider<Manus> manusProvider = mock(Provider.class);
-    private final AiController controller = new AiController(relaMindApp, manusProvider);
+    private final TaskService tasks = mock(TaskService.class);
+    private final AiController controller = new AiController(relaMindApp, tasks);
+
+    @BeforeEach
+    void configureRoutes() {
+        when(relaMindApp.resolveMode("hello", ChatMode.AUTO)).thenReturn(ChatMode.CHAT);
+        when(relaMindApp.resolveMode("hello", ChatMode.DIARY_REVIEW)).thenReturn(ChatMode.DIARY_REVIEW);
+        when(relaMindApp.resolveMode("review my diary", ChatMode.DIARY_REVIEW)).thenReturn(ChatMode.DIARY_REVIEW);
+    }
 
     @Test
     void emitsTokenAndTerminalEventsForPostChatStream() {
-        when(relaMindApp.smartChatByStream("hello", "chat-1", ChatMode.AUTO))
+        when(relaMindApp.doChatByStream("hello", "chat-1"))
                 .thenReturn(Flux.just("Hi", "[DONE]"));
 
         List<ServerSentEvent<AiController.ChatStreamEvent>> events =
@@ -45,7 +56,7 @@ class AiControllerTest {
 
     @Test
     void returnsGenericErrorEventWhenModelFails() {
-        when(relaMindApp.smartChatByStream("hello", "chat-1", ChatMode.AUTO))
+        when(relaMindApp.doChatByStream("hello", "chat-1"))
                 .thenReturn(Flux.error(new IllegalStateException("provider secret")));
 
         List<ServerSentEvent<AiController.ChatStreamEvent>> events =
@@ -71,7 +82,7 @@ class AiControllerTest {
 
     @Test
     void postEndpointSerializesTypedServerSentEvents() throws Exception {
-        when(relaMindApp.smartChatByStream("hello", "chat-1", ChatMode.DIARY_REVIEW))
+        when(relaMindApp.doChatWithRagByStream("hello", "chat-1"))
                 .thenReturn(Flux.just("Hi", "[DONE]"));
 
         var mockMvc = standaloneSetup(controller).build();
@@ -92,16 +103,19 @@ class AiControllerTest {
     }
 
     @Test
-    void cancellingTheResponseSubscriptionCancelsTheModelStream() {
+    void cancellingTheResponseSubscriptionCancelsTheModelStream() throws Exception {
         AtomicBoolean cancelled = new AtomicBoolean();
-        when(relaMindApp.smartChatByStream("hello", "chat-1", ChatMode.AUTO))
+        CountDownLatch subscribed = new CountDownLatch(1);
+        when(relaMindApp.doChatByStream("hello", "chat-1"))
                 .thenReturn(Flux.<String>create(sink -> {
                     sink.onCancel(() -> cancelled.set(true));
                     sink.next("Hi");
+                    subscribed.countDown();
                 }));
 
         var subscription = controller.chat(new AiController.ChatRequest("hello", "chat-1"))
                 .subscribe();
+        assertTrue(subscribed.await(2, TimeUnit.SECONDS));
         subscription.dispose();
 
         assertTrue(cancelled.get());
@@ -109,7 +123,7 @@ class AiControllerTest {
 
     @Test
     void forwardsAnExplicitChatModeToTheApplicationRouter() {
-        when(relaMindApp.smartChatByStream("review my diary", "chat-2", ChatMode.DIARY_REVIEW))
+        when(relaMindApp.doChatWithRagByStream("review my diary", "chat-2"))
                 .thenReturn(Flux.just("A diary-backed answer", "[DONE]"));
 
         List<ServerSentEvent<AiController.ChatStreamEvent>> events =
@@ -119,5 +133,19 @@ class AiControllerTest {
                         .block();
 
         assertEquals("A diary-backed answer", events.getFirst().data().content());
+    }
+
+    @Test
+    void taskModeReturnsTheSharedTaskId() {
+        UUID id = UUID.randomUUID();
+        when(relaMindApp.resolveMode("review my diary", ChatMode.TASK)).thenReturn(ChatMode.TASK);
+        when(tasks.createReviewFromChat("review my diary")).thenReturn(
+                new PersonalTask.View(id, PersonalTask.Kind.PERSONAL_REVIEW, PersonalTask.Status.QUEUED, null, null));
+
+        var events = controller.chat(new AiController.ChatRequest("review my diary", "chat-2", ChatMode.TASK))
+                .collectList().block();
+
+        assertEquals(List.of("task", "done"), events.stream().map(ServerSentEvent::event).toList());
+        assertEquals(id.toString(), events.getFirst().data().content());
     }
 }

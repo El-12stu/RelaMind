@@ -1,6 +1,7 @@
 package io.el12stu.relamind.diary.rag;
 
 import org.springframework.ai.chat.client.advisor.api.Advisor;
+import org.springframework.ai.document.Document;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
 import org.springframework.ai.rag.retrieval.search.DocumentRetriever;
 import org.springframework.ai.rag.retrieval.search.VectorStoreDocumentRetriever;
@@ -29,7 +30,11 @@ public class DiaryRagAdvisorFactory {
     public static Advisor createEvidenceAdvisor(VectorStore vectorStore, String ownerId) {
         DocumentRetriever documentRetriever = createDiaryDocumentRetriever(vectorStore, ownerId);
         return RetrievalAugmentationAdvisor.builder()
-                .documentRetriever(documentRetriever)
+                .documentRetriever(query -> documentRetriever.retrieve(query).stream().map(document -> {
+                    Object date = document.getMetadata().get("createdAt");
+                    return date == null ? document : new Document(document.getId(),
+                            "日记日期（UTC）：" + date + "\n" + document.getText(), document.getMetadata());
+                }).toList())
                 .queryAugmenter(DiaryRagQueryAugmenterFactory.createInstance())
                 .build();
     }

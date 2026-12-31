@@ -40,14 +40,6 @@ spring:
         model: gemma3:1b
       decision:
         model: ${RELAMIND_INTENT_MODEL:d1-omni:600m}
-    mcp:
-      client:
-        enabled: ${RELAMIND_MCP_ENABLED:false}
-        name: relamind
-        type: SYNC
-        request-timeout: ${RELAMIND_MCP_TIMEOUT:20s}
-        toolcallback:
-          enabled: true
 
 server:
   port: 8123
@@ -96,12 +88,6 @@ relamind:
     # Initial conservative gates; calibrate against an explicitly labeled Chinese test set.
     minimum-rag-confidence: ${RELAMIND_INTENT_RAG_CONFIDENCE:0.72}
     minimum-tool-confidence: ${RELAMIND_INTENT_TOOL_CONFIDENCE:0.88}
-  agent:
-    # Per-task ceiling enforced by Spring AI ToolCallingManager; range: 1..100.
-    max-tool-calls: ${RELAMIND_AGENT_MAX_TOOL_CALLS:20}
-  mcp:
-    # Exact MCP tool names to expose to Manus; empty means no external tools are registered.
-    allowed-tools: ${RELAMIND_MCP_ALLOWED_TOOLS:}
   video:
     ffmpeg-path: ${RELAMIND_FFMPEG_PATH:ffmpeg}
     gemini:

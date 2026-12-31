@@ -44,7 +44,7 @@ class DiaryServiceIndexSyncTest {
         repository.enqueueIndexOperation("configured-owner", entry.id(), "UPSERT");
         assertEquals(1, service.retryPendingIndexOperations());
         verify(vectorStore, times(3)).add(anyList());
-        verify(vectorStore, times(3)).delete(List.of(entry.id().toString()));
+        verify(vectorStore, times(3)).delete(any(org.springframework.ai.vectorstore.filter.Filter.Expression.class));
     }
 
     @Test
@@ -63,7 +63,7 @@ class DiaryServiceIndexSyncTest {
         assertTrue(repository.findById("configured-owner", entry.id()).isEmpty());
         assertTrue(repository.pendingIndexOperations("configured-owner").isEmpty());
         verify(vectorStore, times(1)).add(anyList());
-        verify(vectorStore, times(2)).delete(List.of(entry.id().toString()));
+        verify(vectorStore, times(2)).delete(any(org.springframework.ai.vectorstore.filter.Filter.Expression.class));
     }
 
     @Test

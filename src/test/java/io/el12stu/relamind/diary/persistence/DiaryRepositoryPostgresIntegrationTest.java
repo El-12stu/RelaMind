@@ -50,7 +50,7 @@ class DiaryRepositoryPostgresIntegrationTest {
         assertTrue(repository.pendingIndexOperations("owner").isEmpty());
         assertTrue(restarted.deleteDiary(entry.id()));
         assertTrue(repository.pendingIndexOperations("owner").isEmpty());
-        verify(vectorStore, times(3)).delete(List.of(entry.id().toString()));
+        verify(vectorStore, times(3)).delete(any(org.springframework.ai.vectorstore.filter.Filter.Expression.class));
         verify(vectorStore, times(2)).add(anyList());
         assertTrue(repository.findById("owner", entry.id()).isEmpty());
     }

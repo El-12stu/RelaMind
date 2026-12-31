@@ -45,7 +45,7 @@ PostgreSQL 是个人数据事实源；pgvector/全文检索是可重建索引。
 
 ### 阶段 0：Spring AI 2.1.1 主工程迁移
 
-主工程已升级到 Boot 4.2.1 + Spring AI 2.1.1，并使用 Spring AI Alibaba DashScope starter 2.1.0.1。主聊天已使用 Session Advisor 和 JDBC Session；本地使用 H2，Compose 使用 PostgreSQL 配置。聊天接口已切到 POST JSON + `token/done/error` SSE，浏览器端通过 AbortController 取消订阅。Manus 现在由 `ChatClient` 与 Spring AI `ToolCallingAdvisor` 管理多轮工具调用，单任务总调用上限为 20，并通过 SSE 显示工具状态；任务仍是请求内存态，断线恢复和工具审批尚未实现。H2 测试覆盖 Session repository 的重启恢复（独立 spike）和 owner 命名空间（主工程）。
+主聊天使用 Session Advisor、JDBC Session 和结构化 SSE。本地使用 H2，Compose 使用 PostgreSQL。复杂任务已移到独立任务服务，具体框架、恢复行为和验证见[任务助手技术说明](spring-ai-alibaba-modernization.md)。
 
 **已完成：**主工程和 Session spike 离线测试通过；Session JDBC 目标版本已进入主依赖；旧 Cassandra 数据的只读导出与不可恢复字段已记录在迁移说明。
 
@@ -89,7 +89,7 @@ PostgreSQL 是个人数据事实源；pgvector/全文检索是可重建索引。
 
 建立小型脱敏金标集，包含日期问答、主题回忆、跨时间变化、无命中、矛盾记录、提示注入、跨用户隔离和工具副作用。每次改 prompt、embedding、切块、过滤或 provider 都跑评测。跟踪 Recall@k、MRR、来源覆盖率、无证据误答率、人工有用性评分、首 token/总耗时、token 成本和失败率。用 fake provider 做稳定 CI，Testcontainers 覆盖数据库边界；线上 tracing 记录模型/检索/工具耗时和 token 元数据，默认不记录日记正文和完整提示。
 
-限制并发、请求大小、对话 token、工具调用次数、网络访问目标和超时；所有可写或外发工具有明确权限/授权。主聊天断线可以取消响应订阅；Manus 工具调用的后端取消仍待实现。当前日志只记状态/长度等元数据，不输出提示词和完整模型回答。Manus 已采用 Spring AI 标准 `ToolCallingAdvisor`；下一步为工具增加持久审批边界，并让任务事件可重放。终端工具继续不对模型注册。网页抓取/下载加 SSRF、重定向、文件名、响应大小和超时保护。
+任务助手限制资料大小、工具次数和运行时长，只暴露回顾所需的只读工具。视频使用版本化分镜确认与提交记录。关掉事件订阅不会取消任务；用户可在提交视频前停止。添加外部连接器时，再完善逐用户授权、审计和撤销。
 
 **验收：**评测集和阈值纳入 CI；隐私字段不出现在普通日志；流式取消能停止后端任务；恶意 URL、越权工具及提示注入场景可复现并被拦截；数据库从空卷启动且默认凭据不可用于公开部署。
 
@@ -109,13 +109,11 @@ PostgreSQL 是个人数据事实源；pgvector/全文检索是可重建索引。
 | 差分隐私/Laplace | 当前未发现实际实现；不能替代身份隔离 | 不把它当作隐私承诺；只有跨用户聚合有明确用途时再设计并评测隐私预算 |
 | Spark 批处理与周期报告 | 未发现 Spark、滚动统计或异常检测管线；早期不需要 Spark | 已实现用户主动触发的 7/30/90 天窗口统计与来源型 AI 观察；复杂指标按产品价值逐项加入，规模证明需要后再评估批处理 |
 | PgVector 云端检索 | Docker profile 已创建 PgVector store 并接入日记索引；PostgreSQL 端到端行为与生产运维尚未验证 | PostgreSQL 规范数据 + 可重建向量/全文索引，补齐 owner 隔离和召回评测 |
-| MCP、多 Agent、自主 Manus | 工具调用已走 Spring AI `ToolCallingAdvisor`，但不等于持久 Agent 任务或审批闭环 | 先完成持久任务、权限和评测；连接器有明确需求后再引入 MCP，不把 Agent Graph 当作稳定依赖 |
+| 外部连接器与多 Agent | 任务助手采用单 ReactAgent 和显式 Graph；首版只接一方工具 | 有明确第三方数据需求后接入授权连接器 |
 
 ## 当前代码与计划的关系
 
-当前主工程已是 Boot 4.2.1 / Spring AI 2.1.1，Session JDBC 和 Session Advisors 已接入聊天主链，HTTP 主聊天采用 POST JSON 与结构化 SSE。独立的 [`experiments/session-jdbc`](../experiments/session-jdbc/README.md) 验证过 H2 持久化、Session Advisor 组装、完整工具调用轮次恢复，以及 DashScope starter 2.1.0.1 在 BOM 2.1.1 下创建 ChatModel bean；[`experiments/graph-checkpoint`](../experiments/graph-checkpoint/README.md) 只验证 Graph Core 在 H2 上的基础 checkpoint 恢复。主工程 H2 日记 CRUD、Session repository 配置和离线 RAG owner-filter 条件已有自动化测试；真实 DashScope 请求、PostgreSQL 端到端行为、浏览器取消时 provider 是否终止和 Cassandra 导入仍待验证。
-
-已落地的主工程改进包括：Spring AI Session API/JDBC 会话事件；Boot 4.2.1 / Spring AI 2.1.1 主依赖；POST JSON + 类型化 SSE；Manus 使用 `ChatClient` + `ToolCallingAdvisor` 进行多轮工具调用；关系型日记 CRUD；owner-scoped 个人 RAG；来源 UUID 校验的周期回顾；默认工具集合移除终端工具；文件操作限制到应用目录并防止路径穿越/符号链接逃逸；普通测试默认不依赖外部模型、数据库或第三方 API。
+主工程的测试涵盖 H2 日记、Session、检索过滤、ReactAgent 与 Graph。隔离的 [`experiments/session-jdbc`](../experiments/session-jdbc/README.md) 记录 Session 兼容性验证；视频和任务恢复由主工程测试覆盖。
 
 这些改动仍没有建立认证或真正的多用户隔离：日记和 Session 的 owner 都依赖静态配置，不能替代认证；SQL 与向量索引通过持久化索引队列尽力收敛，但 PostgreSQL 端到端、故障恢复和运维行为尚未验证。默认测试现可离线执行；标记为 `external` 的模型、数据库和联网测试需要外部服务配置后通过 `sh ./mvnw -Pexternal-tests test` 单独运行。
 

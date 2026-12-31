@@ -240,7 +240,8 @@
         </div>
         <p v-if="diaryLoadError" class="review-error">{{ diaryLoadError }}</p>
         <p v-else-if="!diaries.length" class="empty-state">还没有保存的日记。</p>
-        <article v-for="entry in diaries" :key="entry.id" class="history-entry">
+        <article v-for="entry in diaries" :id="`entry-${entry.id}`" :key="entry.id" class="history-entry"
+                 :class="{ 'referenced-entry': route.query.entry === entry.id }">
           <div class="history-entry-heading">
             <strong>{{ formatDiaryDate(entry.createdAt) }}</strong>
             <span>{{ moodLabel(entry.mood) }}</span>
@@ -261,8 +262,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, nextTick, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useHead } from '@vueuse/head'
 import BrandMascot from '../components/BrandMascot.vue'
 import BottomNavigation from '../components/BottomNavigation.vue'
@@ -286,6 +287,7 @@ useHead({
 })
 
 const router = useRouter()
+const route = useRoute()
 
 // 数据
 const diaryContent = ref('')
@@ -298,6 +300,11 @@ const saveSuccess = ref(false)
 const editingDiaryId = ref(null)
 const editingDate = ref('')
 const diaries = ref([])
+watch([() => route.query.entry, () => diaries.value.length], async ([entry]) => {
+  if (typeof entry !== 'string') return
+  await nextTick()
+  document.getElementById(`entry-${entry}`)?.scrollIntoView({ block: 'center' })
+}, { flush: 'post' })
 const isLoadingDiaries = ref(false)
 const diaryLoadError = ref('')
 const reviewRanges = [7, 30, 90]

@@ -4,6 +4,7 @@ import io.el12stu.relamind.diary.model.DiaryEntry;
 import io.el12stu.relamind.diary.persistence.DiaryRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.transformer.splitter.TokenTextSplitter;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Owns diary CRUD and the optional, derived vector index.
@@ -33,6 +35,10 @@ public class DiaryService {
 
     private final DiaryRepository diaryRepository;
     private final String ownerId;
+    private final TokenTextSplitter splitter = TokenTextSplitter.builder().withChunkSize(220)
+            .withChunkOverlap(35).withMinChunkLengthToEmbed(1)
+            .withPunctuationMarks(List.of('。', '！', '？', '；', '.', '\n')).build();
+    private boolean passageIndexReady;
 
     @Autowired(required = false)
     private VectorStore vectorStore;
@@ -158,7 +164,7 @@ public class DiaryService {
         });
     }
 
-    public int retryPendingIndexOperations() {
+    public synchronized int retryPendingIndexOperations() {
         if (vectorStore == null) {
             return 0;
         }
@@ -167,12 +173,10 @@ public class DiaryService {
             try {
                 // Re-read canonical state so stale/replayed work converges to the latest SQL row.
                 Optional<DiaryEntry> current = diaryRepository.findById(ownerId, work.entryId());
-                if (current.isPresent()) {
-                    vectorStore.delete(List.of(work.entryId().toString()));
-                    vectorStore.add(List.of(toDocument(current.get())));
-                } else {
-                    vectorStore.delete(List.of(work.entryId().toString()));
-                }
+                var filter = new FilterExpressionBuilder();
+                vectorStore.delete(filter.and(filter.eq("ownerId", ownerId),
+                        filter.eq("documentId", work.entryId().toString())).build());
+                if (current.isPresent()) vectorStore.add(toDocuments(current.get()));
                 diaryRepository.markIndexSucceeded(ownerId, work);
                 processed++;
             } catch (Exception exception) {
@@ -184,7 +188,11 @@ public class DiaryService {
         return processed;
     }
 
-    public IndexRebuildReport rebuildVectorIndex() {
+    public synchronized void ensurePassageIndex() {
+        if (vectorStore != null && !passageIndexReady) rebuildVectorIndex();
+    }
+
+    public synchronized IndexRebuildReport rebuildVectorIndex() {
         if (vectorStore == null) {
             return new IndexRebuildReport(List.of(), List.of());
         }
@@ -194,35 +202,39 @@ public class DiaryService {
                 .build();
         vectorStore.delete(ownerDiaryFilter);
         List<DiaryEntry> entries = diaryRepository.findAll(ownerId);
-        List<Document> documents = entries.stream().map(this::toDocument).toList();
+        List<Document> documents = entries.stream().flatMap(entry -> toDocuments(entry).stream()).toList();
         if (!documents.isEmpty()) {
             vectorStore.add(documents);
         }
         List<UUID> expectedIds = entries.stream().map(DiaryEntry::id).toList();
-        List<UUID> projectedIds = documents.stream().map(document -> UUID.fromString(document.getId())).toList();
+        List<UUID> projectedIds = documents.stream()
+                .map(document -> UUID.fromString((String) document.getMetadata().get("documentId"))).distinct().toList();
         if (!expectedIds.equals(projectedIds)) {
             throw new IllegalStateException("Diary index rebuild ID reconciliation failed");
         }
+        passageIndexReady = true;
         return new IndexRebuildReport(expectedIds, projectedIds);
     }
 
-    private Document toDocument(DiaryEntry entry) {
-        StringBuilder text = new StringBuilder();
-        text.append("Date: ").append(entry.createdAt()).append('\n');
-        if (entry.mood() != null) {
-            text.append("Mood: ").append(entry.mood()).append('\n');
-        }
-        if (!entry.tags().isEmpty()) {
-            text.append("Tags: ").append(String.join(", ", entry.tags())).append('\n');
-        }
-        text.append("Content: ").append(entry.content());
-        Map<String, Object> metadata = Map.of(
+    private List<Document> toDocuments(DiaryEntry entry) {
+        var fragments = splitter.split(new Document(entry.content()));
+        List<Document> documents = new ArrayList<>();
+        for (int i = 0; i < fragments.size(); i++) {
+            String id = i == 0 ? entry.id().toString() : UUID.nameUUIDFromBytes(
+                    (entry.id() + ":passage:" + i).getBytes(StandardCharsets.UTF_8)).toString();
+            Map<String, Object> metadata = Map.of(
                 "type", "diary",
                 "ownerId", ownerId,
                 "documentId", entry.id().toString(),
                 "createdAt", entry.createdAt().toString(),
-                "updatedAt", entry.updatedAt().toString());
-        return new Document(entry.id().toString(), text.toString(), metadata);
+                "createdMillis", entry.createdAt().toEpochMilli(),
+                "updatedAt", entry.updatedAt().toString(),
+                "chunk", i,
+                "mood", entry.mood() == null ? "" : entry.mood(),
+                "tags", String.join(", ", entry.tags()));
+            documents.add(new Document(id, fragments.get(i).getText(), metadata));
+        }
+        return documents;
     }
 
     public record IndexRebuildReport(List<UUID> canonicalIds, List<UUID> projectedIds) {

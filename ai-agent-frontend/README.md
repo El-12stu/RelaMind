@@ -43,8 +43,9 @@ npm run build
 
 项目依赖以下后端接口：
 
-- `/api/ai/love_app/chat/sse` - AI恋爱大师聊天接口
-- `/api/ai/manus/chat` - AI超级智能体聊天接口
+- `POST /api/ai/chat`：智能对话 SSE
+- `POST /api/tasks`：提交资料回顾或短片
+- `GET /api/tasks/{id}/events`：任务进度 SSE
 
 后端服务默认运行在 `http://localhost:8123`
 
