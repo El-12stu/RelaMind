@@ -22,7 +22,7 @@
 - 前端 Vite 开发服务器监听 `3000`，浏览器访问 `http://localhost:3000`。
 - 本地关系数据库默认是 H2 文件 `./relamind-session.mv.db`。该文件包含本地数据，排障时不要删除或覆盖。
 - 日记关系表由 `src/main/resources/db/migration/` 中的 Flyway 迁移创建。PostgreSQL 是 Compose/部署场景的可选数据库；日记 CRUD 本地运行不要求启动 PostgreSQL。
-- 默认向量存储是进程内存储，重启后可从关系型日记重建。DeepSeek 本地配置关闭了 embedding 和 RAG 向量组件，因此它们不是保存、读取日记的前置条件。
+- `local` profile 默认向量存储是进程内 `SimpleVectorStore`，重启后可从关系型日记重建；Docker Compose 的 `docker` profile 使用 PostgreSQL PgVector。DeepSeek 本地配置关闭了 embedding 和 RAG 向量组件，因此它们不是保存、读取日记的前置条件。
 - 意图路由的 DecisionModel 默认关闭。要启用本地分类，需额外安装 Ollama 并下载分类模型；这与日记保存、普通聊天无关。
 - 搜索 API 仅在实际调用联网搜索工具时需要；MCP 配置样例不代表默认聊天已启用 MCP。
 

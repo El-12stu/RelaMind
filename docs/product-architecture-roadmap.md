@@ -108,16 +108,16 @@ PostgreSQL 是个人数据事实源；pgvector/全文检索是可重建索引。
 | Cassandra TTL 长期记忆 | 当前是消息持久化，不等于经验证的长期记忆；TTL 未证实 | Session 事件和用户批准的记忆分层；明确保留策略并测过期 |
 | 差分隐私/Laplace | 当前未发现实际实现；不能替代身份隔离 | 不把它当作隐私承诺；只有跨用户聚合有明确用途时再设计并评测隐私预算 |
 | Spark 批处理与周期报告 | 未发现 Spark、滚动统计或异常检测管线；早期不需要 Spark | 已实现用户主动触发的 7/30/90 天窗口统计与来源型 AI 观察；复杂指标按产品价值逐项加入，规模证明需要后再评估批处理 |
-| PgVector 云端检索 | PgVector 依赖在，但配置/数据路径不是完整生产链 | PostgreSQL 规范数据 + 可重建向量/全文索引，先做隔离和召回评测 |
+| PgVector 云端检索 | Docker profile 已创建 PgVector store 并接入日记索引；PostgreSQL 端到端行为与生产运维尚未验证 | PostgreSQL 规范数据 + 可重建向量/全文索引，补齐 owner 隔离和召回评测 |
 | MCP、多 Agent、自主 Manus | 工具调用已走 Spring AI `ToolCallingAdvisor`，但不等于持久 Agent 任务或审批闭环 | 先完成持久任务、权限和评测；连接器有明确需求后再引入 MCP，不把 Agent Graph 当作稳定依赖 |
 
 ## 当前代码与计划的关系
 
-当前主工程已是 Boot 4.2.1 / Spring AI 2.1.1，Session JDBC 和 Session Advisors 已接入聊天主链，HTTP 主聊天采用 POST JSON 与结构化 SSE。独立的 [`spring-ai-session-spike`](../spring-ai-session-spike/README.md) 验证过 H2 持久化、Session Advisor 组装、完整工具调用轮次恢复，以及 DashScope starter 2.1.0.1 在 BOM 2.1.1 下创建 ChatModel bean。主工程 H2 日记 CRUD、Session repository 配置和离线 RAG owner-filter 条件已有自动化测试；真实 DashScope 请求、PostgreSQL 端到端行为、浏览器取消时 provider 是否终止和 Cassandra 导入仍待验证。
+当前主工程已是 Boot 4.2.1 / Spring AI 2.1.1，Session JDBC 和 Session Advisors 已接入聊天主链，HTTP 主聊天采用 POST JSON 与结构化 SSE。独立的 [`experiments/session-jdbc`](../experiments/session-jdbc/README.md) 验证过 H2 持久化、Session Advisor 组装、完整工具调用轮次恢复，以及 DashScope starter 2.1.0.1 在 BOM 2.1.1 下创建 ChatModel bean；[`experiments/graph-checkpoint`](../experiments/graph-checkpoint/README.md) 只验证 Graph Core 在 H2 上的基础 checkpoint 恢复。主工程 H2 日记 CRUD、Session repository 配置和离线 RAG owner-filter 条件已有自动化测试；真实 DashScope 请求、PostgreSQL 端到端行为、浏览器取消时 provider 是否终止和 Cassandra 导入仍待验证。
 
 已落地的主工程改进包括：Spring AI Session API/JDBC 会话事件；Boot 4.2.1 / Spring AI 2.1.1 主依赖；POST JSON + 类型化 SSE；Manus 使用 `ChatClient` + `ToolCallingAdvisor` 进行多轮工具调用；关系型日记 CRUD；owner-scoped 个人 RAG；来源 UUID 校验的周期回顾；默认工具集合移除终端工具；文件操作限制到应用目录并防止路径穿越/符号链接逃逸；普通测试默认不依赖外部模型、数据库或第三方 API。
 
-这些改动仍没有建立认证或真正的多用户隔离：日记和 Session 的 owner 都依赖静态配置，不能替代认证；默认向量 store 进程内存储，SQL 与向量索引也没有事务协调和自动对账。默认测试现可离线执行；标记为 `external` 的模型、数据库和联网测试需要外部服务配置后通过 `sh ./mvnw -Pexternal-tests test` 单独运行。
+这些改动仍没有建立认证或真正的多用户隔离：日记和 Session 的 owner 都依赖静态配置，不能替代认证；SQL 与向量索引通过持久化索引队列尽力收敛，但 PostgreSQL 端到端、故障恢复和运维行为尚未验证。默认测试现可离线执行；标记为 `external` 的模型、数据库和联网测试需要外部服务配置后通过 `sh ./mvnw -Pexternal-tests test` 单独运行。
 
 ## 意图路由首版（2026-12-28）
 

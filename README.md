@@ -10,7 +10,7 @@
 
 RelaMind 是一个基于 Spring AI 的个人日记与反思助手原型。它提供聊天、个人日记 CRUD、按时间范围生成的来源可核对回顾，以及一个使用 Spring AI 多轮 Tool Calling 的任务助手。当前适合单用户本地试用和技术验证；它还没有登录认证，`RELAMIND_SESSION_OWNER_ID` 只是单用户部署命名空间，不能保护公开的多用户服务。
 
-项目的重构方向、Spring AI 2.1.1 迁移策略、已完成切片和后续验收标准见[产品与架构路线](docs/product-architecture-roadmap.md)。本地运行所需的软件、配置和启动检查见[本地运行准备清单](docs/local-development-prerequisites.md)。当前已实现手动、带来源的周期回顾；目标实验、长期记忆确认和量化评测仍是后续工作。
+项目的现状和阶段路线见[产品与架构路线](docs/product-architecture-roadmap.md)；针对 Spring AI Alibaba 的采用边界和分阶段方案见[技术改造方案](docs/spring-ai-alibaba-modernization.md)。本地运行所需的软件、配置和启动检查见[本地运行准备清单](docs/local-development-prerequisites.md)。当前已实现手动、带来源的周期回顾；长期记忆确认和量化评测仍是后续工作。
 [![Star History Chart](https://api.star-history.com/svg?repos=El-12stu/RelaMind&type=Date)](https://star-history.com/#El-12stu/RelaMind&type=Date)
 
 ## 🗓️ 最近版本更新
@@ -57,7 +57,7 @@ RelaMind 的目标是帮助用户通过记录和回顾生活来理解自己。�
 
 - **日常陪伴**：倾听用户心声，给予情感支持和理解
 - **引导记录**：鼓励用户记录生活点滴，养成记录习惯
-- **历史检索**：个人日记向量文档按配置 owner 和 diary 类型过滤；默认向量库是进程内存储，重启后可从关系型日记重建
+- **历史检索**：个人日记向量文档按配置 owner 和 diary 类型过滤；local profile 使用进程内索引，Docker profile 使用 PostgreSQL PgVector
 - **周期回顾**：确定性时间窗口与自报心情统计，加上必须关联日记来源 ID 的 AI 观察
 
 日记的规范数据保存在关系型数据库中，向量索引只用于检索并可重建。用户可主动生成 7、30 或 90 天回顾：心情统计来自用户自报，AI 观察需要引用本次分析中可核对的日记 ID，最多分析最近 20 篇。回顾不是诊断，也不会自动保存为长期画像。应用自定义日志不输出提示词和完整回答。应用没有独立用户认证/授权层，因此不能作为公开的多用户日记服务。Spring AI Session 保存会话事件，不等同于经用户确认、可编辑的长期个人记忆。
@@ -151,13 +151,12 @@ RelaMind 的目标是帮助用户通过记录和回顾生活来理解自己。�
 - **资源下载**：下载图片、文档等资源
 - **PDF 生成**：生成个性化报告
 - **PDF.js**：在浏览器本地提取用户选择的 PDF 文本
-- **终端操作**：终端工具实现仍在代码库中，但不再注册到默认工具集合。不要将其重新暴露给模型，除非实现隔离沙箱、命令白名单、资源限制和用户审批
 
 ### 7. MCP 服务集成 🌐
 
 - MCP `ToolCallbackProvider` 已并入统一任务工具列表；默认关闭，且外部工具必须通过精确名称 allowlist 才会暴露给 Agent
 - 配置真实的 Streamable HTTP MCP 服务后，可通过 Spring `mcp` profile 接入；项目不会自动判断工具是否只读，管理员只应 allowlist 已核实的只读工具
-- 旧 STDIO 注册配置已移除；图片搜索示例源码仍留作未启用的实验代码
+- 旧 STDIO 注册配置和未接入的图片搜索示例已删除
 - 启用方式与边界见 [CONFIGURATION.md](CONFIGURATION.md)；不能把 MCP 连接本身当作逐用户授权或任务持久化
 
 ## 🛠️ 技术栈
@@ -166,10 +165,9 @@ RelaMind 的目标是帮助用户通过记录和回顾生活来理解自己。�
 
 - **Java 21** + **Spring Boot 4.2.1**
 - **Spring AI 2.1.1** + Spring AI Alibaba DashScope starter 2.1.0.1
-- LangChain4j 仅用于演示/实验代码，不是核心聊天运行时
 - **Spring AI Session JDBC**：结构化会话事件、工具调用轮次与窗口压缩
 - **H2 / PostgreSQL**：本地日记和 Session 数据库 / Compose 日记和 Session 数据库
-- **PgVector**：向量数据库，用于 RAG 检索
+- **SimpleVectorStore / PgVector**：本地内存可重建索引 / Docker profile 下的 PostgreSQL 持久向量索引
 - **Spring AI ChatClient**：会话 Advisor、RAG 与标准工具调用
 - **Spring AI RAG**：知识库检索增强生成
 - **Spring AI Tool Calling**：工具调用能力
@@ -185,7 +183,6 @@ RelaMind 的目标是帮助用户通过记录和回顾生活来理解自己。�
 
 ### 工具与库
 
-- **Kryo**：高性能序列化
 - **Jsoup**：网页抓取
 - **iText**：PDF 生成
 - **Knife4j**：API 文档生成
@@ -205,46 +202,17 @@ RelaMind 的目标是帮助用户通过记录和回顾生活来理解自己。�
 
 ```
 RelaMind/
-├── src/main/java/io/el12stu/RelaMind/
-│   ├── app/                    # 核心应用逻辑
-│   │   └── RelaMindApp.java    # 智能路由、RAG、工具调用
-│   ├── agent/
-│   │   └── Manus.java          # 使用 Spring AI ToolCallingAdvisor 的任务助手
-│   ├── advisor/                # Spring AI Advisor
-│   │   ├── SensitiveWordAdvisor.java
-│   │   └── ...
-│   ├── chatmemory/             # 会话边界与 owner 命名空间
-│   │   └── SessionChatContext.java
-│   ├── rag/                    # RAG 相关
-│   │   ├── RelaMindAppDocumentLoader.java
-│   │   ├── QueryRewriter.java
-│   │   └── ...
-│   ├── service/                # 业务服务
-│   │   ├── IntentDetectionService.java  # 意图识别
-│   │   ├── DiaryService.java            # 日记存储服务
-│   │   └── SensitiveWordService.java
-│   ├── tools/                  # 工具定义
-│   │   ├── WebSearchTool.java
-│   │   ├── FileOperationTool.java
-│   │   ├── PDFGenerationTool.java
-│   │   └── ...
-│   └── controller/             # API 接口
-│       ├── AiController.java   # 智能对话接口
-│       └── DiaryController.java # 日记记录接口
-├── src/main/resources/
-│   ├── application.yml         # 配置文件
-│   └── document/               # 知识库文档
-└── ai-agent-frontend/          # 前端项目
-    └── src/
-        ├── views/
-        │   ├── Home.vue        # 主页（三个功能卡片）
-        │   ├── RelaMind.vue    # 智能对话页面
-        │   ├── Diary.vue       # 成长日记页面
-        │   └── SuperAgent.vue  # 任务助手页面
-        ├── components/
-        │   └── ChatRoom.vue    # 聊天室组件
-        └── api/
-            └── index.js        # API 调用封装
+├── src/main/java/io/el12stu/relamind/
+│   ├── chat/       # 对话、路由与会话
+│   ├── diary/      # 日记、回顾、RAG 与持久化
+│   ├── agent/      # Manus 与任务工具
+│   ├── creative/   # 记忆短片
+│   ├── privacy/    # 模型出口 PII 遮盖
+│   ├── advisor/    # Spring AI Advisors
+│   └── file/       # 文件 API
+├── src/test/java/io/el12stu/relamind/ # 测试按功能镜像生产代码
+├── experiments/                          # 独立框架验证工程
+└── ai-agent-frontend/
 ```
 
 ## 当前状态与下一步
@@ -274,7 +242,7 @@ RelaMind/
 
 1. 不要把真实密钥提交到仓库。推荐在本地 profile 或环境变量中配置聊天模型密钥。
 2. 本地默认使用 H2；Compose 通过环境变量连接 PostgreSQL。
-3. 默认向量存储是进程内可重建索引；PgVector 配置仍是可选项，不是当前日记 CRUD 的前置条件。
+3. `local` profile 默认使用进程内可重建索引；Docker Compose 的 `docker` profile 使用 PgVector。索引是辅助数据，日记正文仍保存在关系型数据库。
 
 ### 运行项目
 
@@ -400,7 +368,7 @@ AI：[自动调用搜索工具] 根据搜索结果，今天天气晴朗，温度
 - 添加标签：工作、思考
 - 输入内容：今天完成了一个重要项目，感觉很有成就感...
 
-保存后，记录会先写入 H2/PostgreSQL 中的规范日记表，再尽力更新可重建的向量索引。默认进程内向量索引重启后需要从规范数据重建；当前也没有认证用户之间的隔离保证。
+保存后，记录会先写入 H2/PostgreSQL 中的规范日记表，再更新可重建的向量索引。local profile 的进程内索引重启后需要从规范数据重建；Docker profile 使用 PgVector。当前仍没有认证用户之间的隔离保证。
 
 ### Manus 任务助手示例
 

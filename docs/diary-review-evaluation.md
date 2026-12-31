@@ -1,7 +1,7 @@
 # Phase I offline diary retrieval evaluation
 
 `OfflineReviewEvaluationTest` runs the production
-`RelaMindAppRagCustomAdvisorFactory.createDiaryDocumentRetriever` and Spring AI
+`DiaryRagAdvisorFactory.createDiaryDocumentRetriever` and Spring AI
 `VectorStoreDocumentRetriever` against `SimpleVectorStore`. The embedding model
 is a deterministic fixed-vocabulary cosine provider; no online model, personal
 data, substring matching, or precomputed retrieval result is used. Gold IDs are
