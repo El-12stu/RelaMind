@@ -50,63 +50,63 @@ defineProps({
 }
 
 .doodle-fill {
-  fill: #a8b4ff;
-  stroke: #252f57;
+  fill: #a6e4b8;
+  stroke: #304637;
   stroke-width: 1.6;
   stroke-linejoin: round;
 }
 
 .doodle-eye {
-  fill: #26304f;
+  fill: #26352a;
 }
 
 .doodle-line {
   fill: none;
-  stroke: #e1e7ff;
+  stroke: #f3f5f0;
   stroke-width: 1.7;
   stroke-linecap: round;
 }
 
 .doodle-spark {
   fill: none;
-  stroke: #ffb58f;
+  stroke: #ffad8b;
   stroke-width: 1.8;
   stroke-linecap: round;
 }
 
 .doodle-ribbon {
-  fill: #ffafaa;
-  stroke: #9b566b;
+  fill: #ffad8b;
+  stroke: #8a5845;
   stroke-width: 1.2;
   stroke-linejoin: round;
 }
 
 .doodle-frame {
-  fill: #fff0cb;
-  stroke: #59618d;
+  fill: #f1d28b;
+  stroke: #53684f;
   stroke-width: 1.7;
 }
 
 .doodle-sun {
-  fill: #ffcd8c;
+  fill: #f1d28b;
 }
 
 .doodle-hill {
-  fill: #77ddc8;
-  stroke: #4b6284;
+  fill: #82cc9a;
+  stroke: #47634e;
   stroke-width: 1.4;
   stroke-linejoin: round;
 }
 
 .doodle-review {
-  fill: #ffd1a2;
-  stroke: #9b6475;
+  fill: #ffad8b;
+  stroke: #8a5845;
   stroke-width: 1.5;
 }
 
 .doodle-review-line {
   fill: none;
-  stroke: #ffc08d;
+  stroke: #ffad8b;
   stroke-width: 2;
   stroke-linecap: round;
 }

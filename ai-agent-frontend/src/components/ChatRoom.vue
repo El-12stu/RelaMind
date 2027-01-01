@@ -48,7 +48,6 @@
         :disabled="connectionStatus === 'connecting'"
       ></textarea>
       <div class="composer-bottom">
-        <span class="composer-hint">按 Enter 发送 · Shift + Enter 换行</span>
         <button class="send-button" type="submit" :disabled="connectionStatus === 'connecting' || !inputMessage.trim()" aria-label="发送消息">
           <span aria-hidden="true">↑</span>
         </button>
@@ -108,7 +107,7 @@ onMounted(scrollToBottom)
   flex: 1;
   overflow-y: auto;
   padding: 22px clamp(5px, 2.5vw, 28px) 24px;
-  scrollbar-color: rgba(101, 125, 93, 0.32) transparent;
+  scrollbar-color: rgba(166, 228, 184, 0.3) transparent;
   scrollbar-width: thin;
 }
 
@@ -130,26 +129,23 @@ onMounted(scrollToBottom)
   display: grid;
   place-items: center;
   margin-bottom: 19px;
-  border: 1px solid rgba(170, 160, 255, 0.27);
-  border-radius: 50%;
-  background: rgba(119, 110, 207, 0.13);
-  box-shadow: 0 0 0 8px rgba(124, 112, 224, 0.07), 0 12px 25px rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(12px);
+  border: 1px solid var(--line);
+  border-radius: 16px 16px 16px 5px;
+  background: var(--paper-deep);
 }
 
 .chat-empty h2 {
   margin: 12px 0 7px;
-  font-family: 'Playfair Display', 'Songti SC', Georgia, serif;
-  font-size: clamp(24px, 3vw, 32px);
-  font-weight: 500;
+  font-size: 26px;
+  font-weight: 650;
 }
 
 .chat-empty > p {
   max-width: 420px;
   margin: 0;
   color: var(--ink-soft);
-  font-size: 13px;
-  line-height: 1.8;
+  font-size: 15px;
+  line-height: 1.65;
 }
 
 .suggestion-list {
@@ -161,21 +157,21 @@ onMounted(scrollToBottom)
 }
 
 .suggestion-chip {
-  min-height: 37px;
-  padding: 0 13px;
+  min-height: 44px;
+  padding: 0 14px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 8px;
   color: var(--ink-soft);
-  background: rgba(28, 33, 55, 0.8);
-  font-size: 11px;
+  background: var(--paper-deep);
+  font-size: 13px;
   cursor: pointer;
-  transition: color 160ms ease, border-color 160ms ease, transform 160ms ease;
+  transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
 }
 
 .suggestion-chip:hover {
-  transform: translateY(-1px);
-  border-color: rgba(117, 223, 198, 0.4);
+  border-color: var(--moss);
   color: var(--moss);
+  background: var(--paper-light);
 }
 
 .suggestion-chip span {
@@ -210,45 +206,43 @@ onMounted(scrollToBottom)
 
 .user-mark {
   border-radius: 50%;
-  color: #ffd0ba;
-  background: rgba(243, 154, 128, 0.17);
+  color: #20271f;
+  background: var(--clay);
   font-family: inherit;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .message-card {
   max-width: min(78%, 625px);
   padding: 13px 16px 9px;
-  border: 1px solid rgba(177, 184, 255, 0.13);
-  border-radius: 5px 19px 19px;
-  background: rgba(25, 30, 51, 0.95);
-  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.16);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-deep);
 }
 
 .from-user .message-card {
-  border-color: rgba(199, 188, 255, 0.22);
-  border-radius: 19px 5px 19px 19px;
-  color: #fbfaff;
-  background: linear-gradient(135deg, #6557b2, #4d5997);
+  border-color: var(--moss);
+  color: #17221a;
+  background: var(--moss);
 }
 
 .message-copy {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-  font-size: 13px;
-  line-height: 1.78;
+  font-size: 15px;
+  line-height: 1.65;
 }
 
 .message-time {
   display: block;
   margin-top: 6px;
   color: var(--ink-faint);
-  font-size: 9px;
+  font-size: 12px;
   text-align: right;
 }
 
 .from-user .message-time {
-  color: rgba(255, 253, 247, 0.68);
+  color: rgba(23, 34, 26, 0.72);
 }
 
 .stream-caret {
@@ -286,16 +280,15 @@ onMounted(scrollToBottom)
   flex: 0 0 auto;
   margin: 0 auto;
   width: min(100%, 800px);
-  padding: 12px 15px 11px;
-  border: 1px solid rgba(177, 184, 255, 0.18);
-  border-radius: 22px;
-  background: rgba(17, 21, 38, 0.97);
-  box-shadow: 0 11px 28px rgba(0, 0, 0, 0.31);
+  padding: 8px 9px 8px 15px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-deep);
 }
 
 .composer textarea {
   width: 100%;
-  min-height: 38px;
+  min-height: 44px;
   max-height: 130px;
   display: block;
   resize: vertical;
@@ -304,43 +297,37 @@ onMounted(scrollToBottom)
   outline: 0;
   color: var(--ink);
   background: transparent;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1.7;
 }
 
 .composer textarea::placeholder {
-  color: #848ba5;
+  color: var(--ink-faint);
 }
 
 .composer-bottom {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-}
-
-.composer-hint {
-  color: #838aa4;
-  font-size: 10px;
+  justify-content: flex-end;
 }
 
 .send-button {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 14px;
-  color: white;
-  background: linear-gradient(145deg, #75dfc6, #88c8f8);
+  border-radius: 8px;
+  color: #17221a;
+  background: var(--moss);
   font-size: 22px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 160ms ease, transform 160ms ease, opacity 160ms ease;
+  transition: background 150ms ease, opacity 150ms ease;
 }
 
 .send-button:hover:not(:disabled) {
-  transform: translateY(-1px);
-  background: linear-gradient(145deg, #a2f1dc, #a7d9ff);
+  background: #b9efc8;
 }
 
 .send-button:disabled {
@@ -386,11 +373,6 @@ onMounted(scrollToBottom)
     margin-top: 19px;
   }
 
-  .suggestion-chip {
-    min-height: 34px;
-    font-size: 10px;
-  }
-
   .message-row {
     gap: 7px;
   }
@@ -401,16 +383,11 @@ onMounted(scrollToBottom)
   }
 
   .message-copy {
-    font-size: 12px;
+    font-size: 14px;
   }
 
   .composer {
-    padding: 9px 11px;
-    border-radius: 19px;
-  }
-
-  .composer-hint {
-    font-size: 9px;
+    padding: 6px 7px 6px 11px;
   }
 }
 </style>

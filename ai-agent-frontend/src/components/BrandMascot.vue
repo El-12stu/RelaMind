@@ -28,12 +28,10 @@ defineProps({
   display: grid;
   place-items: center;
   overflow: hidden;
-  border: 1px solid rgba(172, 164, 255, 0.3);
-  border-radius: 18px 18px 18px 7px;
-  background: linear-gradient(145deg, rgba(57, 63, 103, 0.96), rgba(26, 32, 57, 0.96));
-  box-shadow: 0 6px 22px rgba(109, 93, 213, 0.23), inset 0 1px rgba(255, 255, 255, 0.13);
+  border: 1px solid var(--line);
+  border-radius: 16px 16px 16px 6px;
+  background: var(--paper-deep);
   transition: transform 180ms ease;
-  animation: mascot-bob 4.5s ease-in-out infinite;
 }
 
 .brand-mascot svg {
@@ -43,38 +41,38 @@ defineProps({
 }
 
 .mascot-body {
-  fill: #fff1d8;
-  stroke: #263851;
+  fill: #f7f4e8;
+  stroke: #344638;
   stroke-width: 1.55;
 }
 
 .mascot-ear {
-  fill: #f4a991;
-  stroke: #263851;
+  fill: #ffad8b;
+  stroke: #344638;
   stroke-width: 1.45;
   stroke-linecap: round;
 }
 
 .mascot-leaf {
-  fill: #78e0c3;
-  stroke: #263851;
+  fill: #a6e4b8;
+  stroke: #344638;
   stroke-width: 1.25;
   stroke-linejoin: round;
   transform-origin: 31px 14px;
-  animation: leaf-sway 3.6s ease-in-out infinite;
+  animation: leaf-sway 4.8s ease-in-out infinite;
 }
 
 .mascot-stem,
 .mascot-smile,
 .mascot-sprout {
   fill: none;
-  stroke: #263851;
+  stroke: #344638;
   stroke-width: 1.45;
   stroke-linecap: round;
 }
 
 .mascot-eye {
-  fill: #263851;
+  fill: #344638;
 }
 
 .mascot-cheek {
@@ -89,11 +87,6 @@ defineProps({
   50% { transform: rotate(4deg); }
 }
 
-@keyframes mascot-bob {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  50% { transform: translateY(-2px) rotate(-1deg); }
-}
-
 @media (max-width: 700px) {
   .brand-mascot {
     --mascot-size: 46px;
@@ -101,7 +94,6 @@ defineProps({
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .brand-mascot,
   .mascot-leaf {
     animation: none;
   }

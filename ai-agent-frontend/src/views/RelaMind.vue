@@ -1,22 +1,12 @@
 <template>
   <main class="page-shell conversation-page page-enter">
     <header class="page-topbar">
-      <RouterLink class="brand-lockup" to="/">
-        <BrandMascot />
-        <div>
-          <div class="brand-name">RelaMind</div>
-          <div class="brand-caption">给思绪一点空间</div>
-        </div>
-      </RouterLink>
+      <span class="page-section-name">对话</span>
       <span class="topbar-date">{{ todayLabel }}</span>
     </header>
 
     <section class="conversation-heading">
-      <div>
-        <span class="eyebrow">今天的对话</span>
-        <h1 class="display-title">今天，想从哪里聊起？</h1>
-      </div>
-      <span class="privacy-note"><span aria-hidden="true">✦</span> 慢慢说就好</span>
+      <h1 class="display-title">现在想聊什么？</h1>
     </section>
 
     <section class="conversation-surface surface-card">
@@ -63,7 +53,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useHead } from '@vueuse/head'
-import BrandMascot from '../components/BrandMascot.vue'
 import ChatRoom from '../components/ChatRoom.vue'
 import FeatureDoodle from '../components/FeatureDoodle.vue'
 import BottomNavigation from '../components/BottomNavigation.vue'
@@ -96,13 +85,13 @@ const emptyEyebrow = computed(() => selectedMode.value === 'DIARY_REVIEW'
   ? '回望一点点'
   : selectedMode.value === 'TASK' ? '一起做点什么' : '从一句话开始')
 const emptyTitle = computed(() => selectedMode.value === 'DIARY_REVIEW'
-  ? '从一段经历里，找回当时的自己。'
-  : selectedMode.value === 'TASK' ? '让记录继续长出新的故事。' : '从一句话开始，也很好。')
+  ? '回望一段经历'
+  : selectedMode.value === 'TASK' ? '从记录开始创作' : '从一句话开始')
 const emptyDescription = computed(() => selectedMode.value === 'DIARY_REVIEW'
-  ? '你可以问一个具体的问题，RelaMind 会尽量把回顾和记录证据连在一起。'
+  ? '问问过去的自己，最近有什么变化。'
   : selectedMode.value === 'TASK'
-    ? '说说你想整理、回顾或创作什么；需要导入报告时，可以去「创作」里添加。'
-    : '不用把话想得很完整。今天的小事、一个心情，或者还没想明白的问题都可以。')
+    ? '整理一段经历，或把它变成新的故事。'
+    : '说说今天，或任何留在心里的事。')
 const suggestions = computed(() => selectedMode.value === 'DIARY_REVIEW'
   ? ['最近什么事情让我更有能量？', '我在什么时候最容易感到安心？']
   : selectedMode.value === 'TASK'
@@ -160,29 +149,12 @@ onBeforeUnmount(() => eventSource?.close())
 }
 
 .conversation-heading {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 16px;
-  margin: 4px 4px 14px;
+  margin: 8px 0 13px;
 }
 
 .conversation-heading h1 {
-  margin: 8px 0 0;
-  font-size: clamp(28px, 4vw, 38px);
-}
-
-.privacy-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding-bottom: 5px;
-  color: var(--ink-faint);
-  font-size: 12px;
-}
-
-.privacy-note span {
-  color: var(--clay);
+  margin: 0;
+  font-size: 30px;
 }
 
 .conversation-surface {
@@ -190,48 +162,45 @@ onBeforeUnmount(() => eventSource?.close())
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 17px 19px 17px;
-  background:
-    radial-gradient(circle at 50% 5%, rgba(101, 86, 185, 0.12), transparent 28rem),
-    rgba(17, 21, 38, 0.82);
-  backdrop-filter: blur(18px) saturate(118%);
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--paper-light);
 }
 
 .mode-selector {
   flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  padding-bottom: 13px;
+  gap: 6px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }
 
 .mode-option {
-  min-height: 58px;
+  min-height: 56px;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 8px 10px;
+  padding: 7px 9px;
   text-align: left;
-  border: 1px solid transparent;
-  border-radius: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   color: var(--ink-soft);
-  background: rgba(28, 33, 54, 0.72);
+  background: var(--paper-deep);
   cursor: pointer;
   transition: border-color 160ms ease, background 160ms ease, color 160ms ease, transform 160ms ease;
 }
 
 .mode-option:hover:not(:disabled) {
-  transform: translateY(-1px);
-  border-color: rgba(170, 160, 255, 0.28);
-  background: rgba(38, 43, 69, 0.94);
+  border-color: rgba(166, 228, 184, 0.44);
+  background: #2a352d;
 }
 
 .mode-option.active {
-  border-color: rgba(170, 160, 255, 0.44);
-  color: #e7e1ff;
-  background: linear-gradient(135deg, rgba(98, 83, 174, 0.36), rgba(40, 52, 82, 0.65));
+  border-color: var(--moss);
+  color: var(--ink);
+  background: var(--moss-soft);
 }
 
 .mode-option:disabled {
@@ -240,20 +209,19 @@ onBeforeUnmount(() => eventSource?.close())
 }
 
 .mode-glyph {
-  width: 31px;
-  height: 31px;
-  flex: 0 0 31px;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
   display: grid;
   place-items: center;
-  border-radius: 11px;
-  color: #a9cfff;
-  background: rgba(110, 137, 239, 0.15);
-  padding: 2px;
+  border-radius: 8px;
+  padding: 1px;
 }
 
-.mode-option:nth-child(2) .mode-glyph { color: #ffbd9b; background: rgba(238, 149, 125, 0.15); }
-.mode-option:nth-child(3) .mode-glyph { color: #d2c1ff; background: rgba(166, 140, 255, 0.16); }
-.mode-option:nth-child(4) .mode-glyph { color: #8de4d5; background: rgba(91, 210, 190, 0.14); }
+.mode-option:nth-child(1) .mode-glyph { background: rgba(196, 190, 245, 0.12); }
+.mode-option:nth-child(2) .mode-glyph { background: var(--clay-soft); }
+.mode-option:nth-child(3) .mode-glyph { background: var(--moss-soft); }
+.mode-option:nth-child(4) .mode-glyph { background: rgba(241, 210, 139, 0.12); }
 
 .mode-copy {
   min-width: 0;
@@ -265,7 +233,7 @@ onBeforeUnmount(() => eventSource?.close())
 .mode-copy strong {
   overflow: hidden;
   color: var(--ink);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -273,8 +241,8 @@ onBeforeUnmount(() => eventSource?.close())
 
 .mode-copy small {
   overflow: hidden;
-  color: var(--ink-faint);
-  font-size: 9px;
+  color: var(--ink-soft);
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -282,7 +250,7 @@ onBeforeUnmount(() => eventSource?.close())
 .mode-check {
   margin-left: auto;
   color: var(--moss);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .conversation-chat {
@@ -308,15 +276,14 @@ onBeforeUnmount(() => eventSource?.close())
   }
 
   .mode-option {
-    min-height: 49px;
+    min-height: 52px;
     padding: 6px 8px;
   }
 
   .mode-glyph {
-    width: 28px;
-    height: 28px;
-    flex-basis: 28px;
-    font-size: 16px;
+    width: 32px;
+    height: 32px;
+    flex-basis: 32px;
   }
 
   .mode-copy small {
@@ -324,23 +291,15 @@ onBeforeUnmount(() => eventSource?.close())
   }
 
   .conversation-surface {
-    padding: 12px;
-    border-radius: 22px;
+    padding: 10px;
   }
 }
 
 @media (max-width: 450px) {
   .conversation-heading h1 {
-    max-width: 245px;
-    font-size: 27px;
+    max-width: none;
+    font-size: 25px;
     line-height: 1.2;
-  }
-
-  .privacy-note {
-    align-self: flex-end;
-    max-width: 70px;
-    padding-bottom: 3px;
-    font-size: 10px;
   }
 }
 </style>
