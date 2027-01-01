@@ -1,0 +1,33 @@
+sequenceDiagram
+  autonumber
+  participant UI as Vue 创作页
+  participant API as TaskController
+  participant Store as TaskStore / SQL
+  participant Worker as TaskWorker
+  participant Graph as StateGraph
+  participant Video as MemoryVideoService
+  participant Gemini as GeminiOmniVideoProvider / Gemini API
+  participant FFmpeg as FFmpeg
+
+  Note over Store,Worker: 分镜版本已获批准，任务处于 QUEUED
+  Worker->>Store: 领取已批准任务与租约
+  Worker->>Graph: 从 StateGraph checkpoint 恢复
+  Graph->>Store: beginSubmission()
+  Store->>Store: 条件写入 submission_started=true<br/>仅批准、活动且未提交的任务可通过
+  Graph->>Video: render(已批准的 visualPrompt)
+  Video->>Gemini: 提交 10s / 720p / 9:16 视频请求
+  alt Gemini 返回可用视频
+    Gemini-->>Video: 返回视频数据或文件 URI
+    Video->>FFmpeg: 移除生成视频音轨
+    FFmpeg-->>Video: 静音 MP4 字节
+    Video-->>Graph: 返回生成结果
+    Graph->>Store: 保存视频并置为 SUCCEEDED
+    Note over UI,API: 沿用分镜阶段建立的持久事件 SSE 订阅
+    API-->>UI: task.completed SSE
+    UI->>API: GET /api/tasks/{id}/video
+    API->>Store: 读取当前用户的已完成视频
+    Store-->>API: video bytes
+    API-->>UI: video/mp4
+  else 提交后发生异常或租约过期
+    Worker->>Store: OUTCOME_UNKNOWN，禁止自动重提
+  end

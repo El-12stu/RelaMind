@@ -1,0 +1,58 @@
+erDiagram
+  RELAMIND_DIARY_ENTRIES {
+    varchar id PK
+    varchar owner_id
+    timestamp created_at
+    timestamp updated_at
+    text content
+    varchar mood
+  }
+  RELAMIND_DIARY_TAGS {
+    varchar entry_id PK, FK
+    varchar owner_id
+    integer tag_order PK
+    varchar tag
+  }
+  RELAMIND_DIARY_INDEX_OUTBOX {
+    varchar entry_id PK "logical diary key; no FK"
+    varchar owner_id
+    varchar operation
+    varchar generation
+    integer attempts
+    varchar last_error
+    timestamp updated_at
+  }
+  RELAMIND_TASKS {
+    varchar id PK
+    varchar owner_id
+    varchar kind
+    varchar status
+    text input_json
+    text preview_json
+    text result_json
+    boolean approved
+    boolean submission_started
+    timestamp created_at
+  }
+  RELAMIND_TASK_EVENTS {
+    varchar task_id PK, FK
+    bigint sequence PK
+    varchar type
+    varchar message
+  }
+  RELAMIND_TASK_ACTIVITY_RECORDS {
+    varchar task_id PK, FK
+    integer record_number PK
+    date activity_date
+    varchar activity
+    integer duration_minutes
+  }
+  RELAMIND_TASK_VIDEO {
+    varchar task_id PK, FK
+    bytea content
+  }
+
+  RELAMIND_DIARY_ENTRIES ||--o{ RELAMIND_DIARY_TAGS : "has"
+  RELAMIND_TASKS ||--o{ RELAMIND_TASK_EVENTS : "records"
+  RELAMIND_TASKS ||--o{ RELAMIND_TASK_ACTIVITY_RECORDS : "temporarily stores"
+  RELAMIND_TASKS ||--o| RELAMIND_TASK_VIDEO : "may produce"

@@ -1,0 +1,48 @@
+sequenceDiagram
+  autonumber
+  actor User as 用户
+  participant UI as Vue 前端
+  participant API as DiaryController
+  participant Service as DiaryService
+  participant SQL as H2 / PostgreSQL
+  participant Outbox as Diary index outbox
+  participant Embed as Guarded EmbeddingModel
+  participant Vector as SimpleVectorStore / PgVector
+  participant Agent as PersonalReviewAgent
+
+  User->>UI: 创建、编辑或删除日记
+  UI->>API: 日记创建、更新或删除 API
+  API->>Service: 执行业务操作
+  Service->>SQL: 写入规范日记与标签
+  Service->>Outbox: 同一事务写入 UPSERT / DELETE 工作项
+  Note over Service,Outbox: 关系库事务提交后才执行向量同步
+  Service->>Outbox: 读取待处理索引操作
+  loop 每条待处理操作
+    Service->>SQL: 重读当前规范日记状态
+    alt UPSERT 且日记仍存在
+      Service->>Vector: 删除该日记的旧片段
+      Service->>Service: TokenTextSplitter 分段（220 tokens，overlap 35）
+      Service->>Embed: 为片段生成向量
+      Embed-->>Service: 向量表示
+      Service->>Vector: 写入最新片段
+    else DELETE 或日记已不存在
+      Service->>Vector: 删除该日记的所有片段
+    end
+    alt 索引同步成功
+      Service->>Outbox: 按 generation 删除已完成工作项
+    else 索引同步失败
+      Service->>Outbox: 保留工作项并增加失败次数
+    end
+  end
+  Service-->>UI: 返回日记操作结果
+
+  opt 任务回顾首次检索且索引尚未标记就绪
+    Agent->>Service: ensurePassageIndex()
+    Service->>SQL: 读取当前 owner 的规范日记
+    Service->>Service: 重建全部日记片段
+    Service->>Embed: 生成片段向量
+    Embed-->>Service: 向量表示
+    Service->>Vector: 重建当前 profile 的向量索引
+  end
+
+  Note over Outbox,Service: Chat RAG 启动时不调用 ensurePassageIndex；outbox 也没有独立定时重试器

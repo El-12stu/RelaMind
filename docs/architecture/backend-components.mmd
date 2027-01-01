@@ -1,0 +1,77 @@
+flowchart LR
+  browser["Vue SPA"]
+
+  subgraph backend["RelaMind backend - Spring Boot modular monolith"]
+    direction LR
+    subgraph apiLayer["API adapters"]
+      direction TB
+      chatApi["AiController<br/>POST /ai/chat · SSE"]
+      diaryApi["DiaryController<br/>DiaryReviewController"]
+      taskApi["TaskController<br/>tasks · approval · events"]
+    end
+
+    subgraph appLayer["Application and domain components"]
+      direction TB
+      chat["RelaMindApp<br/>mode routing · ChatClient"]
+      intent["IntentDetectionService<br/>optional DecisionModel · confidence thresholds"]
+      session["SessionChatContext<br/>client ID to JDBC session"]
+      rag["Diary RAG<br/>QueryRewriter · RetrievalAugmentationAdvisor"]
+      diary["DiaryService · DiaryReviewService<br/>canonical CRUD · review · index outbox"]
+      task["TaskService · TaskStore<br/>validation · durable state · leases · events"]
+      runtime["TaskWorker<br/>PersonalReviewAgent · VideoTaskGraph"]
+      video["MemoryVideoService<br/>GeminiOmniVideoProvider"]
+      pii["PiiModelGuardPostProcessor<br/>PiiRedactor"]
+    end
+  end
+
+  subgraph data["Persistence adapters"]
+    direction TB
+    sql[("H2 / PostgreSQL 16<br/>diary · sessions · tasks · events · checkpoints")]
+    vector[("SimpleVectorStore / PgVector<br/>owner-scoped diary passages")]
+  end
+
+  subgraph providers["External model services"]
+    direction TB
+    models["DashScope / OpenAI-compatible<br/>ChatModel · EmbeddingModel"]
+    ollama["Ollama DecisionModel<br/>optional"]
+    gemini["Gemini Omni API<br/>optional video generation"]
+  end
+
+  browser --> chatApi
+  browser --> diaryApi
+  browser --> taskApi
+  chatApi --> chat
+  chatApi -->|"TASK mode"| task
+  chat --> intent
+  chat --> session
+  chat --> rag
+  chat --> pii
+  intent -.-> ollama
+  diaryApi --> diary
+  diary --> sql
+  diary --> vector
+  rag --> vector
+  rag --> models
+  session --> sql
+  taskApi --> task
+  task --> sql
+  runtime -->|"claims and updates"| task
+  runtime --> diary
+  runtime --> vector
+  runtime --> pii
+  runtime --> sql
+  runtime --> video
+  video --> pii
+  video -.-> gemini
+  pii --> models
+
+  classDef client fill:#F2F5F7,stroke:#647481,color:#24333C
+  classDef api fill:#E6EFFA,stroke:#315E8A,color:#17324C
+  classDef application fill:#EAF0F7,stroke:#58728A,color:#263B4D
+  classDef data fill:#E4F2EC,stroke:#37745D,color:#173B2E
+  classDef externalSystem fill:#FFF1D6,stroke:#9A6A1D,color:#49320C
+  class browser client
+  class chatApi,diaryApi,taskApi api
+  class chat,intent,session,rag,diary,task,runtime,video,pii application
+  class sql,vector data
+  class models,ollama,gemini externalSystem

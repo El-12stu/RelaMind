@@ -34,151 +34,107 @@ RelaMind 是一个面向个人记录与回顾的 AI 应用原型。它结合日�
 ### 记忆创作室
 ![RelaMind 记忆创作室](docs/screenshots/memory-studio-mobile.png)
 
-## 系统架构
+## 架构视图
 
-RelaMind 采用单体 Spring Boot 后端和手机优先的 Vue 单页应用。聊天、日记、任务和创作按业务包组织；关系数据库保存日记和任务状态，向量库只负责语义检索。模型供应商通过 Spring AI 接口接入。
+以下按 C4 Level 1–3 描述系统上下文、运行容器与后端组件。业务交互使用 UML 时序图，持久任务使用状态机图，核心关系使用 ER 图。图直接以 PNG 显示在 README 中，同时保留 Mermaid 源文件供维护。
 
-```mermaid
-flowchart LR
-  subgraph Client["客户端"]
-    User["手机或桌面浏览器"] --> Web["Vue 3 单页应用<br/>Vite · Vue Router · Axios"]
-    Web -->|JSON / SSE| API["Spring Boot REST API"]
-    Web -. "浏览器本地提取 PDF 文本" .-> PDF["PDF.js"]
-  end
+### 系统上下文（C4 Level 1）
 
-  subgraph App["应用模块"]
-    API --> Chat["chat<br/>模式路由 · ChatClient · Session"]
-    API --> Diary["diary<br/>日记 CRUD · 周期回顾 · RAG"]
-    API --> Tasks["agent/task<br/>任务校验 · 队列 · SSE 事件"]
-    Tasks --> Worker["TaskWorker<br/>定时领取 · Java 21 virtual threads"]
-    Worker --> React["ReactAgent<br/>个人资料只读回顾"]
-    Worker --> Graph["StateGraph<br/>短片分镜 · 审批 · 生成"]
-    Graph --> VideoService["MemoryVideoService"]
-    Guard["PiiRedactor / 模型出口遮盖"]
-  end
+个人用户通过浏览器记录和回顾自己的内容。外部模型只在对应功能启用时调用；目前没有直接连接运动、音乐、外卖等第三方账户的连接器。
 
-  subgraph Data["数据层"]
-    SQL["H2（本地）<br/>PostgreSQL 16（Compose）<br/>日记 · Session · 任务 · 事件 · 检查点"]
-    Vector["SimpleVectorStore（本地进程内）<br/>PgVector + HNSW（Compose）"]
-  end
+![RelaMind 系统上下文图](docs/architecture/system-context.png)
 
-  subgraph Providers["模型与外部运行时"]
-    ChatModel["DashScope 默认<br/>也可配置 OpenAI 兼容模型"]
-    EmbedModel["DashScope Embedding"]
-    Decision["Ollama DecisionModel<br/>可选，本地意图分类"]
-    Gemini["Gemini Omni<br/>可选，视频生成"]
-    FFmpeg["FFmpeg<br/>移除生成视频音轨"]
-  end
+[查看 Mermaid 源文件](docs/architecture/system-context.mmd)
 
-  Chat --> SQL
-  Diary --> SQL
-  Diary --> Vector
-  Tasks --> SQL
-  React --> SQL
-  React --> Vector
-  Graph --> Tasks
-  Chat --> Guard
-  React --> Guard
-  VideoService --> Guard
-  Guard --> ChatModel
-  Guard --> EmbedModel
-  Chat -. "AUTO 模式可选调用" .-> Decision
-  VideoService --> Gemini
-  Gemini --> FFmpeg
-```
+### 容器架构（C4 Level 2）
 
-本地 `local` profile 默认使用 H2 和进程内 `SimpleVectorStore`；Compose 的 `docker` profile 使用 PostgreSQL 与 PgVector。Graph 检查点根据当前 DataSource 选择 H2Saver 或 PostgresSaver。Ollama 和 Gemini 都是可选服务，不会由当前 Compose 自动启动。
+系统按可独立运行的应用容器和数据存储划分。前端开发时由 Vite 提供页面，浏览器直接请求后端；Compose 中由 Nginx 托管静态前端并将 `/api` 代理到后端。
 
-## 核心流程
+![RelaMind 容器架构图](docs/architecture/container-view.png)
 
-### 智能对话与意图路由
+[查看 Mermaid 源文件](docs/architecture/container-view.mmd)
 
-```mermaid
-flowchart TD
-  A["POST /api/ai/chat<br/>消息 + AUTO / CHAT / DIARY_REVIEW / TASK"] --> B{"用户指定模式？"}
-  B -->|CHAT| C["ChatClient 普通对话"]
-  B -->|DIARY_REVIEW| D["日记 RAG"]
-  B -->|TASK| E["创建个人资料回顾任务"]
-  B -->|AUTO| F{"DecisionModel 已配置？"}
-  F -->|否，或调用失败| C
-  F -->|是| G{"分类与置信度门槛"}
-  G -->|NORMAL_CHAT| C
-  G -->|RAG_QUERY| D
-  G -->|TOOL_CALL| E
-  C --> H["Advisor + JDBC Session"]
-  D --> I["查询改写 → 带 ownerId 过滤的向量检索"]
-  I --> J["ChatClient 基于检索片段生成回答"]
-  E --> K["TaskStore 持久化并返回 task id"]
-  H --> L["聊天 SSE token / done"]
-  J --> L
-  K --> M["任务进度 SSE"]
-```
+### 后端组件（C4 Level 3）
 
-自动分类由 Spring AI `DecisionModel` 完成，当前可选 Ollama 轻量模型。未配置、分类失败或 RAG/工具置信度未过门槛时，系统回退到普通聊天。用户也可以直接选择四种前端模式。
+代码保持单体部署，模块依照业务边界分为 `chat`、`diary`、`agent/task`、`creative` 和 `privacy`。图中的依赖箭头表示运行时调用或数据访问方向。
 
-### 日记保存与 RAG
+![后端组件图](docs/architecture/backend-components.png)
 
-```mermaid
-flowchart LR
-  A["创建 / 编辑 / 删除日记"] --> B["关系数据库事务<br/>日记为规范数据"]
-  B --> C["同事务写入索引 outbox"]
-  C --> D["事务提交后尝试同步"]
-  D --> E["TokenTextSplitter<br/>220 tokens · overlap 35"]
-  E --> F["EmbeddingModel"]
-  F --> G["VectorStore<br/>按 ownerId 和 diary 类型隔离"]
-  Q["用户的历史回顾问题"] --> R["查询改写"]
-  R --> G
-  G --> S["取回相关片段"]
-  S --> T["ChatClient + 来源上下文"]
-  T --> U["流式回答"]
-```
+[查看 Mermaid 源文件](docs/architecture/backend-components.mmd)
 
-日记原文始终保存在关系数据库，向量索引可重建。RAG 检索不是把所有日记一次性塞进提示词：查询会按相似度取回有限片段，并按当前 owner 和日记类型过滤。本地向量索引存在于进程内，重启后不会自动恢复；当前任务 Agent 的日记检索会触发重建，聊天 RAG 的启动恢复尚未实现。需要持久化向量检索时使用 Compose 的 PgVector profile。
+### 部署拓扑
 
-### 个人资料回顾 Agent
+本地与 Compose 的差别包括前端/API 网络路径、关系数据库和向量存储。Compose 当前不包含 Ollama，也不初始化本地模型。
 
-```mermaid
-flowchart TD
-  A["提交回顾问题、日期范围和所选资料"] --> B["校验范围、长度与处理确认"]
-  B --> C["TaskStore 写入持久任务"]
-  C --> D["TaskWorker 定时领取"]
-  D --> E["Spring AI Alibaba ReactAgent"]
-  E --> F{"根据问题选择只读工具"}
-  F --> G["search_diary_passages<br/>日期范围内语义检索"]
-  F --> H["read_imported_source<br/>分段读取当前导入资料"]
-  F --> I["get_period_stats<br/>SQL 精确心情计数"]
-  F --> J["get_activity_timeline<br/>运动 CSV 按日统计"]
-  F --> K["read_diary_on_date<br/>核对同日日记内容"]
-  G --> L["按本次读取结果建立证据集合"]
-  H --> L
-  I --> L
-  J --> L
-  K --> L
-  L --> M["验证回答引用 ID"]
-  M --> N["保存结果与事件<br/>前端通过 SSE 查看"]
-```
+![本地与 Docker Compose 部署图](docs/architecture/deployment-view.png)
 
-Agent 根据当前任务动态启用工具；没有运动 CSV 时不会提供运动工具。它最多进行 9 次工具调用、单个工具最多 4 次，每次工具执行上限 40 秒。结果引用必须来自本轮实际读取的证据；运动记录与日记日期相同并不代表日记写了这项运动。
+[查看 Mermaid 源文件](docs/architecture/deployment-view.mmd)
 
-### 短片 StateGraph
+本地 `local` profile 使用 H2 文件和进程内 `SimpleVectorStore`；Compose 的 `docker` profile 使用 PostgreSQL 16 与 PgVector。短片流程的 StateGraph checkpoint 使用与后端相同的 H2/PostgreSQL DataSource。
 
-```mermaid
-stateDiagram-v2
-  [*] --> Draft
-  Draft: 读取用户选择的日记与导入资料
-  Draft: ChatModel 生成标题、分镜和画面提示
-  Draft --> AwaitApproval: 保存检查点并暂停
-  AwaitApproval: 展示分镜预览
-  AwaitApproval --> Render: 用户确认当前分镜版本
-  Render: 提交 Gemini Omni 视频请求
-  Render: FFmpeg 移除音轨
-  Render --> Completed: MP4 保存到任务数据
-  Render --> Failed: 错误或结果待核对
-  Completed --> [*]
-  Failed --> [*]
-```
+### 数据模型（ER）
 
-短片流程由 Spring AI Alibaba `StateGraph` 编排。分镜生成和视频生成是两个阶段；未经确认不会进入视频提交阶段。每次最多选 20 篇日记和 5 份导入资料。当前输出是一条约 10 秒、720p、9:16 的静音视频，不支持多镜头素材剪辑、本人配音或音色克隆。供应商调用结果不确定时任务会进入待核对状态，避免自动重复提交。
+日记表是原始记录的规范存储；标签与日记有外键关系。索引 outbox 用逻辑 `entry_id` 关联日记，但不设外键，以便日记删除后仍能保留待处理的索引删除操作。任务事件、运动记录和视频文件由任务外键关联。图中只列用于解释关系的主要字段，完整 schema 以 Flyway migration 为准；Spring AI Session 与 Alibaba StateGraph 的框架管理表未展开。
+
+![核心关系数据 ER 图](docs/architecture/data-model.png)
+
+[查看 Mermaid 源文件](docs/architecture/data-model.mmd)
+
+## 交互与状态流程
+
+### 日记保存与 RAG 索引同步时序
+
+日记及索引 outbox 在同一关系库事务中写入；事务提交后再同步向量索引。向量索引失败时，outbox 保留待处理项；本地任务回顾可在首次检索前重建当前用户的日记索引。
+
+![日记保存与 RAG 索引同步时序图](docs/architecture/diary-write-sequence.png)
+
+[查看 Mermaid 源文件](docs/architecture/diary-write-sequence.mmd)
+
+### 智能对话与 RAG 检索时序
+
+该时序展示一次 `AUTO` 或显式历史回顾请求如何进入模式分类、查询改写、向量召回和流式回答。Agent 个人回顾中的证据复核是另一条任务链路，见下一张时序图。
+
+![聊天与 RAG 检索时序图](docs/architecture/chat-rag-sequence.png)
+
+[查看 Mermaid 源文件](docs/architecture/chat-rag-sequence.mmd)
+
+当 `DecisionModel` 未配置、调用失败或 RAG/工具置信度低于门槛时，AUTO 路由退回普通聊天。用户也可以在前端直接选择聊天、日记回顾或任务模式。
+
+### 个人资料回顾任务时序
+
+该时序展开 HTTP 请求、持久队列、虚拟线程中的 Agent 执行、只读工具、证据校验与可续读的 SSE 事件。
+
+![个人资料回顾任务时序图](docs/architecture/personal-review-sequence.png)
+
+[查看 Mermaid 源文件](docs/architecture/personal-review-sequence.mmd)
+
+Agent 按当前任务动态开放只读工具，最多调用工具 9 次、单个工具最多 4 次，工具执行上限 40 秒。引用必须来自本次工具实际返回的证据。运动 CSV 与日记同日出现不代表它们描述同一事件。
+
+### 短片分镜与人工审批时序
+
+![短片审批与生成时序图](docs/architecture/memory-video-workflow.png)
+
+[查看 Mermaid 源文件](docs/architecture/memory-video-workflow.mmd)
+
+StateGraph 在生成分镜后保存 checkpoint 并暂停；后端只接受用户确认的同一分镜版本，之后才重新入队恢复任务。
+
+### 短片生成与结果处理时序
+
+![短片生成与结果处理时序图](docs/architecture/memory-video-render-sequence.png)
+
+[查看 Mermaid 源文件](docs/architecture/memory-video-render-sequence.mmd)
+
+每次最多选择 20 篇日记和 5 份导入资料；当前输出约 10 秒、720p、9:16 的静音视频，不支持多镜头剪辑或用户音色克隆。
+
+### 持久任务状态机
+
+![个人任务状态机](docs/architecture/task-lifecycle.png)
+
+[查看 Mermaid 源文件](docs/architecture/task-lifecycle.mmd)
+
+`OUTCOME_UNKNOWN` 表示视频提交标记写入后任务异常，系统无法安全判断供应商是否已经完成请求，因此禁止自动重提；需要人工检查供应商结果。它和可直接重试的提交前 `FAILED` 是不同状态。
+
+架构图使用 Mermaid CLI 生成；源图和 PNG 位于 `docs/architecture/`，生成命令见 [架构图维护说明](docs/architecture/README.md)。
 
 ## 技术栈
 

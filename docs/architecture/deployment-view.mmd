@@ -1,0 +1,32 @@
+flowchart LR
+  subgraph Local["本地开发部署"]
+    localBrowser["浏览器"]
+    vite["Vite :3000"]
+    springLocal["Spring Boot :8123/api"]
+    h2[("H2 文件")]
+    simple[("SimpleVectorStore<br/>仅当前进程内")]
+    ollamaLocal["Ollama :11434<br/>可选"]
+    localBrowser --> vite
+    localBrowser -->|"开发模式直连 API"| springLocal
+    springLocal --> h2
+    springLocal --> simple
+    springLocal -. "可选分类" .-> ollamaLocal
+  end
+
+  subgraph Compose["Docker Compose 网络"]
+    public["用户浏览器 :80"]
+    nginx["Frontend Nginx :80<br/>静态资源与 /api 代理"]
+    backend["Backend 容器 :8123"]
+    pg[("PostgreSQL 16<br/>pgvector 扩展")]
+    public --> nginx
+    nginx -->|"/api/*"| backend
+    backend --> pg
+  end
+
+  dashscope["DashScope / 配置的模型 API"]
+  gemini["Gemini Omni API<br/>可选"]
+  springLocal --> dashscope
+  backend --> dashscope
+  backend -. "仅配置密钥且获批后" .-> gemini
+  note["Compose 当前不包含 Ollama 服务或模型初始化容器"]
+  note -.-> Compose

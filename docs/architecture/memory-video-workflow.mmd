@@ -1,0 +1,38 @@
+sequenceDiagram
+  autonumber
+  actor User as 用户
+  participant UI as Vue 创作页
+  participant API as TaskController / TaskService
+  participant Store as TaskStore / SQL
+  participant Worker as TaskWorker
+  participant Graph as StateGraph
+  participant Video as MemoryVideoService
+  participant Model as Guarded ChatModel
+
+  User->>UI: 选择日记/资料、风格并确认外部 AI 处理
+  UI->>API: POST /api/tasks（MEMORY_VIDEO）
+  API->>Store: 校验并保存 QUEUED 任务
+  Store-->>API: 已保存任务视图
+  API-->>UI: 202 Accepted + task id
+  UI->>API: GET /api/tasks/{id}/events
+  Worker->>Store: 领取任务与租约
+  Worker->>Graph: 执行 draft 节点
+  Graph->>Video: prepare(已选素材)
+  Video->>Model: 生成结构化分镜
+  Model-->>Video: 标题、场景说明和画面提示
+  Video-->>Graph: 返回分镜草稿
+  Graph->>Graph: 保存 checkpoint 并在 draft 后暂停
+  Graph->>Store: 保存预览并置为 AWAITING_APPROVAL
+  API-->>UI: SSE 通知分镜已就绪
+  UI-->>User: 展示分镜版本
+
+  alt 用户批准当前分镜版本
+    User->>UI: 确认预览
+    UI->>API: POST /api/tasks/{id}/approval（version）
+    API->>Store: 校验版本并将任务重新入队
+    Store-->>API: 当前任务已批准
+    API-->>UI: 返回更新后的任务视图
+    Note over Worker,Graph: 后续 worker 领取任务并从此 checkpoint 恢复，见视频提交时序图
+  else 用户稍后处理
+    Note over Store,Graph: 保持 AWAITING_APPROVAL；分镜预览与 checkpoint 保留
+  end

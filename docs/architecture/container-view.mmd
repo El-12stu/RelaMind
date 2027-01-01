@@ -1,0 +1,47 @@
+flowchart LR
+  user(["个人用户"])
+
+  subgraph system["RelaMind system boundary"]
+    direction LR
+    subgraph client["用户设备"]
+      direction TB
+      spa["Web SPA<br/>Vue 3 · Vue Router · Axios<br/>PDF.js 本地文本提取"]
+    end
+    host["前端资源服务器<br/>Vite（开发）/ Nginx（Compose）"]
+    api["应用 API<br/>Java 21 · Spring Boot<br/>模块化单体 · REST / SSE"]
+
+    subgraph storage["持久化容器"]
+      direction TB
+      sql[("关系数据库<br/>H2（本地）/ PostgreSQL 16（Compose）<br/>日记、会话、任务、事件、视频、Graph checkpoint")]
+      vector[("日记向量索引<br/>SimpleVectorStore（本地）/ PgVector（Compose）<br/>按段检索的派生数据")]
+    end
+  end
+
+  subgraph providers["外部模型与服务"]
+    direction TB
+    models["Chat / Embedding API<br/>DashScope 默认；可配置 OpenAI 兼容服务"]
+    ollama["Ollama DecisionModel<br/>可选，本机服务"]
+    gemini["Gemini Omni API<br/>可选，获批后生成短片"]
+  end
+
+  user --> spa
+  host -->|"提供静态资源"| spa
+  spa -->|"JSON / POST SSE；本地开发直连"| api
+  spa -.->|"Compose：/api 代理路径"| host
+  host -.-> api
+  api -->|"JDBC 读写规范数据"| sql
+  api -->|"索引与语义检索"| vector
+  api -->|"ChatModel / EmbeddingModel"| models
+  api -.->|"AUTO 分类（可选）"| ollama
+  api -.->|"用户确认分镜后提交"| gemini
+
+  classDef person fill:#E7F2E9,stroke:#39724D,color:#173D24,stroke-width:2px
+  classDef client fill:#F2F5F7,stroke:#647481,color:#24333C
+  classDef app fill:#E6EFFA,stroke:#315E8A,color:#17324C
+  classDef data fill:#E4F2EC,stroke:#37745D,color:#173B2E
+  classDef externalSystem fill:#FFF1D6,stroke:#9A6A1D,color:#49320C
+  class user person
+  class spa,host client
+  class api app
+  class sql,vector data
+  class models,ollama,gemini externalSystem

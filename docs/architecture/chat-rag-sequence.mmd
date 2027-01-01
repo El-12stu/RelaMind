@@ -1,0 +1,44 @@
+sequenceDiagram
+  autonumber
+  actor User as 用户
+  participant UI as Vue 前端
+  participant API as AiController
+  participant App as RelaMindApp
+  participant Intent as IntentDetectionService
+  participant Decision as Ollama DecisionModel（可选）
+  participant Rewrite as QueryRewriter
+  participant Retriever as RAG Advisor / VectorStore
+  participant Embed as EmbeddingModel
+  participant Model as ChatModel
+
+  User->>UI: 输入问题并选择 AUTO 或回望日记
+  UI->>API: POST /api/ai/chat
+  API->>App: resolveMode(message, mode)
+  alt 用户显式选择 DIARY_REVIEW
+    App-->>API: DIARY_REVIEW
+  else AUTO
+    App->>Intent: detectIntent(message)
+    opt 已配置 DecisionModel
+      Intent->>Decision: 分类 NORMAL_CHAT / RAG_QUERY / TOOL_CALL
+      Decision-->>Intent: 分类结果与置信度
+    end
+    Note over Intent: 未配置、异常或置信度不足时安全回退 CHAT
+    Intent-->>App: ChatMode
+  end
+  alt 最终模式为 DIARY_REVIEW
+    API->>App: doChatWithRagByStream(message, chatId)
+    App->>Rewrite: 改写历史检索问题
+    Rewrite-->>App: 检索问题
+    App->>Retriever: 查询 ownerId 与 type=diary 的 topK 片段
+    Retriever->>Embed: 生成查询向量
+    Embed-->>Retriever: embedding
+    Retriever-->>App: 匹配日记片段
+    App->>Model: Advisor 注入证据并流式生成
+    Model-->>UI: SSE token
+  else CHAT
+    App->>Model: Advisor + JDBC Session 后流式生成
+    Model-->>UI: SSE token
+  else TASK
+    API-->>UI: SSE task id
+  end
+  API-->>UI: SSE done

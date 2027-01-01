@@ -1,0 +1,51 @@
+sequenceDiagram
+  autonumber
+  actor User as 用户
+  participant UI as Vue 创作页
+  participant API as TaskController
+  participant Service as TaskService
+  participant Store as TaskStore
+  participant Worker as TaskWorker
+  participant Agent as PersonalReviewAgent / ReactAgent
+  participant Diary as DiaryRepository
+  participant Vector as VectorStore
+  participant Model as ChatModel
+
+  User->>UI: 选择日期范围、导入资料/运动 CSV 并确认
+  UI->>API: POST /api/tasks
+  API->>Service: validate and normalize input
+  Service->>Service: 校验日期范围、导入资料限制与运动 CSV
+  Service->>Store: 保存 QUEUED 任务、资料和临时运动记录
+  Store-->>Service: 已保存任务视图
+  Service-->>API: task id
+  API-->>UI: 202 Accepted + task id
+  UI->>API: GET /events（附 Last-Event-ID）
+
+  par Worker executes the task
+    loop 每 750ms 领取可运行任务
+      Worker->>Store: claim queued task + lease
+    end
+    Worker->>Agent: 虚拟线程运行当前任务
+    loop ReactAgent 最多 9 次调用工具
+      Agent->>Model: 选择下一只读工具或生成结构化回答
+      Model-->>Agent: tool call / structured answer
+      opt 语义检索工具
+        Agent->>Vector: owner、日期与日记类型过滤检索
+        Vector-->>Agent: 候选片段
+        Agent->>Diary: 重读规范日记并核对更新时间
+        Diary-->>Agent: 验证后的原文证据
+      end
+      opt 导入资料、SQL 统计或运动对照
+        Agent->>Store: 读取当前任务授权范围内的数据
+        Store-->>Agent: 工具结果与证据
+      end
+    end
+    Agent->>Agent: 校验引用 ID 属于本轮已读取证据
+    Agent->>Store: 保存回答、证据与完成事件
+  and SSE reader polls persisted events
+    loop 每 850ms 读取事件，遇终态或 24 秒后结束本次流
+      API->>Store: events(id, afterSequence)
+      Store-->>API: 新事件批次
+      API-->>UI: 持久化 SSE 事件与 sequence ID
+    end
+  end

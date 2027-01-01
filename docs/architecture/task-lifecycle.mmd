@@ -1,0 +1,15 @@
+stateDiagram-v2
+  [*] --> QUEUED: create task
+  QUEUED --> RUNNING: worker claims lease
+  RUNNING --> AWAITING_APPROVAL: storyboard checkpoint paused
+  AWAITING_APPROVAL --> QUEUED: approve matching draft version
+  RUNNING --> SUCCEEDED: persist review or video result
+  RUNNING --> FAILED: failure before provider submission
+  RUNNING --> OUTCOME_UNKNOWN: provider submission may have completed
+  QUEUED --> CANCELLED: cancel before submission
+  RUNNING --> CANCELLED: cancel before submission
+  AWAITING_APPROVAL --> CANCELLED: cancel
+  SUCCEEDED --> [*]
+  FAILED --> [*]
+  CANCELLED --> [*]
+  OUTCOME_UNKNOWN --> [*]

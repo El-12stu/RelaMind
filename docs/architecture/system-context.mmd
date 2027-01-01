@@ -1,0 +1,22 @@
+flowchart LR
+  user(["个人用户"])
+  app["RelaMind<br/>个人记录与回顾系统<br/>当前为单用户原型"]
+
+  subgraph external["外部模型与服务"]
+    direction TB
+    models["聊天与 Embedding API<br/>DashScope 默认；可配置 OpenAI 兼容服务"]
+    ollama["Ollama DecisionModel<br/>可选，本机意图分类"]
+    gemini["Gemini Omni API<br/>可选，短片生成"]
+  end
+
+  user -->|"记录日记、回顾历史、发起创作"| app
+  app -->|"聊天、分镜与向量化请求"| models
+  app -.->|"AUTO 分类（可选）"| ollama
+  app -.->|"用户确认分镜后生成（可选）"| gemini
+
+  classDef person fill:#E7F2E9,stroke:#39724D,color:#173D24,stroke-width:2px
+  classDef system fill:#E6EFFA,stroke:#315E8A,color:#17324C,stroke-width:2px
+  classDef externalSystem fill:#FFF1D6,stroke:#9A6A1D,color:#49320C
+  class user person
+  class app system
+  class models,ollama,gemini externalSystem
